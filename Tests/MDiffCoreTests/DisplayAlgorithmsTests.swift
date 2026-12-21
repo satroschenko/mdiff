@@ -54,6 +54,11 @@ func a(_ n: Int, _ t: String = "") -> DiffLine { DiffLine(kind: .added, oldNumbe
         #expect(Collapser.items(kinds: kinds, expanded: [0]) == (0...20).map { .line(index: $0) })
     }
 
+    @Test func veryShortMiddleRunDoesNotCrash() {
+        let kinds: [LineKind] = [.added, .context, .context, .added]
+        #expect(Collapser.items(kinds: kinds) == (0..<4).map { .line(index: $0) })
+    }
+
     @Test func contextOnlyFileNotCollapsed() {
         #expect(Collapser.items(kinds: ctx20) == (0..<20).map { .line(index: $0) })
     }

@@ -86,6 +86,61 @@ final class ReviewModel {
         save()
     }
 
+    // MARK: - comment drafting
+
+    var draft: DraftTarget? {
+        didSet { if draft?.editing != oldValue?.editing || draft?.target != oldValue?.target || draft?.path != oldValue?.path { draftText = draft?.text ?? "" } }
+    }
+    /// text being typed; kept outside `draft` so typing doesn't rebuild the table
+    var draftText = ""
+    /// set by the comments panel; consumed (and cleared) by the diff table to scroll
+    var jumpRequest: Annotation?
+    private(set) var expanded: [String: Set<Int>] = [:]
+
+    func expandedKey(_ path: String) -> String { "\(path)|\(mode.rawValue)" }
+    func expandedSet(for path: String) -> Set<Int> { expanded[expandedKey(path)] ?? [] }
+    func expand(_ lowerBound: Int, in path: String) { expanded[expandedKey(path), default: []].insert(lowerBound) }
+
+    /// side-line texts covered by a target, used as the relocation anchor
+    func anchor(for target: AnnotationTarget, in diff: FileDiff) -> [String] {
+        guard case let .lines(side, start, end, _) = target else { return [] }
+        return diff.lines.compactMap { l -> String? in
+            let n = side == .new ? (l.kind == .removed ? nil : l.newNumber) : (l.kind == .added ? nil : l.oldNumber)
+            guard let n, n >= start, n <= end else { return nil }
+            return l.text
+        }
+    }
+
+    func beginComment(lines: [DiffLine], path: String) {
+        guard let diff = diffs[path], let target = RangeRules.target(for: lines) else { return }
+        draft = DraftTarget(path: path, target: target, anchor: anchor(for: target, in: diff))
+    }
+
+    func beginFileComment(path: String) {
+        draft = DraftTarget(path: path, target: .file, anchor: [])
+    }
+
+    func edit(_ id: UUID) {
+        guard let a = annotations.first(where: { $0.id == id }) else { return }
+        selectedPath = a.path
+        draft = DraftTarget(path: a.path, target: a.target, anchor: a.anchor, editing: id, text: a.text)
+    }
+
+    func commitDraft(text: String) {
+        guard let d = draft else { return }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        draft = nil
+        guard !trimmed.isEmpty else { return }
+        if let id = d.editing, var a = annotations.first(where: { $0.id == id }) {
+            a.text = trimmed
+            addOrUpdate(a)
+        } else {
+            addOrUpdate(Annotation(path: d.path, target: d.target, text: trimmed, anchor: d.anchor))
+        }
+    }
+
+    func cancelDraft() { draft = nil }
+
     private func save() {
         do { try store.saveAnnotations(sessionID, annotations) } catch { loadError = "autosave failed: \(error)" }
     }

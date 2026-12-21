@@ -19,8 +19,9 @@ public enum Collapser {
             // run is i..<j
             let keepHead = i == 0 ? 0 : context
             let keepTail = j == kinds.count ? 0 : context
-            let hidden = (i + keepHead)..<(j - keepTail)
-            if j - i >= minRun, hidden.count > 0, !expanded.contains(hidden.lowerBound) {
+            let lo = i + keepHead, hi = j - keepTail
+            if j - i >= minRun, lo < hi, !expanded.contains(lo) {
+                let hidden = lo..<hi
                 items += (i..<hidden.lowerBound).map { .line(index: $0) }
                 items.append(.collapsed(range: hidden))
                 items += (hidden.upperBound..<j).map { .line(index: $0) }

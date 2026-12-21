@@ -33,6 +33,8 @@ struct ReviewWindowView: View {
                 }
                 .keyboardShortcut(.return, modifiers: .command)
                 .buttonStyle(.borderedProminent)
+                .disabled(model.draft != nil)
+                .help(model.draft != nil ? "Finish or cancel the comment you are writing first" : "Send comments and close (⌘↵)")
                 Button { showComments.toggle() } label: { Image(systemName: "sidebar.right") }
                     .help("Toggle comments panel (⌘⇧C)")
                     .keyboardShortcut("c", modifiers: [.command, .shift])
@@ -58,16 +60,19 @@ struct ReviewWindowView: View {
     }
 }
 
-/// Placeholder until the native table lands (Task 10).
 struct DiffPane: View {
     let model: ReviewModel
     let path: String
     @State private var diff: FileDiff?
+    @AppStorage("fontSize") private var fontSize = 12.0
+    @AppStorage("collapseThreshold") private var collapseThreshold = 8
 
     var body: some View {
         Group {
             if let diff {
-                Text("\(diff.lines.count) lines in \(path)")
+                // binary files have no lines: the table shows only the header and file-level comments
+                DiffTableView(diff: diff, model: model, mode: model.mode, fontSize: fontSize,
+                              collapseThreshold: collapseThreshold, searchQuery: "", searchIndex: 0)
             } else {
                 ProgressView()
             }
