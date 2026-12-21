@@ -1,6 +1,7 @@
 .PHONY: test cli app install clean
 APP_BUILD = build/Build/Products/Release/mDiff.app
-PREFIX_BIN ?= $(HOME)/.local/bin
+INSTALL_DIR ?= /Applications
+PREFIX_BIN ?= /usr/local/bin
 LSREGISTER = /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 
 test:
@@ -17,14 +18,16 @@ app: cli
 	codesign --force --deep --sign - $(APP_BUILD)
 
 install: app
-	mkdir -p $(HOME)/Applications $(PREFIX_BIN)
-	rm -rf $(HOME)/Applications/mDiff.app
-	cp -R $(APP_BUILD) $(HOME)/Applications/mDiff.app
+	pkill -x mDiff || true
+	rm -rf $(INSTALL_DIR)/mDiff.app
+	cp -R $(APP_BUILD) $(INSTALL_DIR)/mDiff.app
 	$(LSREGISTER) -u $(CURDIR)/$(APP_BUILD) 2>/dev/null || true
-	$(LSREGISTER) -f $(HOME)/Applications/mDiff.app
-	ln -sf $(HOME)/Applications/mDiff.app/Contents/Helpers/mdiff $(PREFIX_BIN)/mdiff
-	@echo "installed: $(HOME)/Applications/mDiff.app and $(PREFIX_BIN)/mdiff"
-	@case ":$$PATH:" in *":$(PREFIX_BIN):"*) ;; *) echo "note: add $(PREFIX_BIN) to PATH";; esac
+	$(LSREGISTER) -f $(INSTALL_DIR)/mDiff.app
+	@if [ "$$(readlink $(PREFIX_BIN)/mdiff)" != "$(INSTALL_DIR)/mDiff.app/Contents/Helpers/mdiff" ]; then \
+		ln -sf $(INSTALL_DIR)/mDiff.app/Contents/Helpers/mdiff $(PREFIX_BIN)/mdiff 2>/dev/null || \
+		echo "run: sudo ln -sf $(INSTALL_DIR)/mDiff.app/Contents/Helpers/mdiff $(PREFIX_BIN)/mdiff"; \
+	fi
+	@echo "installed: $(INSTALL_DIR)/mDiff.app (local build, ad-hoc signed)"
 
 clean:
 	rm -rf build .build mDiff.xcodeproj

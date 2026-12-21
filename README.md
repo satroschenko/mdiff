@@ -173,7 +173,7 @@ You need Xcode 16 or newer and [XcodeGen](https://github.com/yonaskolb/XcodeGen)
 ```sh
 make test     # unit tests for the core library
 make app      # build the app into ./build
-make install  # build, put mDiff.app in ~/Applications and mdiff in ~/.local/bin
+make install  # build and replace /Applications/mDiff.app with your local build
 ```
 
 To release, bump the version in `project.yml` and `Sources/mdiff/main.swift`, add a `CHANGELOG.md` entry,
