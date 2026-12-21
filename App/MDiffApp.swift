@@ -6,5 +6,6 @@ struct MDiffApp: App {
 
     var body: some Scene {
         Settings { SettingsView() }
+            .commands { ReviewCommands() }
     }
 }

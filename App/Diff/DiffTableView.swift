@@ -59,6 +59,16 @@ struct DiffTableView: NSViewRepresentable {
                 model.jumpRequest = nil
             }
         }
+        if let nav = model.navRequest {
+            DispatchQueue.main.async {
+                c.jumpChange(forward: nav == .nextChange)
+                model.navRequest = nil
+            }
+        }
+        let count = c.searchMatches.count
+        if model.searchMatchCount != count {
+            DispatchQueue.main.async { if model.searchMatchCount != count { model.searchMatchCount = count } }
+        }
     }
 
     // MARK: - Coordinator
@@ -274,6 +284,20 @@ struct DiffTableView: NSViewRepresentable {
                 default: return false
                 }
             }
+        }
+
+        func jumpChange(forward: Bool) {
+            guard let table, let diff, let clip = scroll?.contentView else { return }
+            let top = table.row(at: NSPoint(x: 0, y: clip.bounds.minY + 1))
+            let from = top < 0 ? (forward ? -1 : rows.count) : top + (forward ? 0 : 0)
+            // when the current top row already starts a hunk, move past it
+            guard let target = ReviewNavigation.nextChangeRow(rows: rows, lines: diff.lines, from: from, forward: forward) else {
+                NSSound.beep()
+                return
+            }
+            let y = max(0, table.rect(ofRow: target).minY - style.lineHeight * 3)
+            clip.scroll(to: NSPoint(x: clip.bounds.minX, y: y))
+            scroll?.reflectScrolledClipView(clip)
         }
 
         func scrollTo(annotation id: UUID) {

@@ -17,7 +17,7 @@ struct ReviewWindowView: View {
                 .inspectorColumnWidth(min: 220, ideal: 300, max: 500)
         }
         .toolbar {
-            ToolbarItem(placement: .principal) {
+            ToolbarItem(placement: .navigation) {
                 Picker("Mode", selection: $model.mode) {
                     Text("Split").tag(DiffMode.split)
                     Text("Unified").tag(DiffMode.unified)
@@ -41,6 +41,7 @@ struct ReviewWindowView: View {
             }
         }
         .navigationTitle(model.windowTitle)
+        .navigationSubtitle("\(model.files.count) file\(model.files.count == 1 ? "" : "s")")
         .frame(minWidth: 900, minHeight: 500)
     }
 
@@ -82,15 +83,47 @@ struct DiffPane: View {
     @AppStorage("collapseThreshold") private var collapseThreshold = 8
 
     var body: some View {
-        Group {
+        VStack(spacing: 0) {
+            if model.searchVisible { SearchBar(model: model); Divider() }
             if let diff = model.diffs[path] {
                 // binary files have no lines: the table shows only the header and file-level comments
                 DiffTableView(diff: diff, model: model, mode: model.mode, fontSize: fontSize,
-                              collapseThreshold: collapseThreshold, searchQuery: "", searchIndex: 0)
+                              collapseThreshold: collapseThreshold,
+                              searchQuery: model.searchVisible ? model.searchQuery : "", searchIndex: model.searchIndex)
             } else {
-                ProgressView()
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .task(id: "\(path)|\(model.reloadGeneration)") { _ = await model.diff(for: path) }
+    }
+}
+
+struct SearchBar: View {
+    @Bindable var model: ReviewModel
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("Find in file", text: $model.searchQuery)
+                .textFieldStyle(.plain)
+                .focused($focused)
+                .onSubmit { model.searchStep(NSEvent.modifierFlags.contains(.shift) ? -1 : 1) }
+                .onChange(of: model.searchQuery) { model.searchIndex = 0 }
+                .onExitCommand { model.hideSearch() }
+            if !model.searchQuery.isEmpty {
+                Text(model.searchMatchCount == 0 ? "No matches" : "\(model.searchIndex + 1) of \(model.searchMatchCount)")
+                    .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+            }
+            Button { model.searchStep(-1) } label: { Image(systemName: "chevron.up") }
+                .buttonStyle(.borderless).disabled(model.searchMatchCount == 0)
+            Button { model.searchStep(1) } label: { Image(systemName: "chevron.down") }
+                .buttonStyle(.borderless).disabled(model.searchMatchCount == 0)
+            Button("Done") { model.hideSearch() }
+                .buttonStyle(.borderless)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(.bar)
+        .onAppear { DispatchQueue.main.async { focused = true } }
     }
 }

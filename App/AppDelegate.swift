@@ -76,10 +76,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func close(_ id: String) {
+        if ActiveReview.shared.model === models[id] { ActiveReview.shared.model = nil }
         windows[id]?.delegate = nil
         windows[id]?.close()
         windows[id] = nil
         models[id] = nil
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        guard let w = notification.object as? NSWindow, let id = windows.first(where: { $0.value === w })?.key else { return }
+        ActiveReview.shared.model = models[id]
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {

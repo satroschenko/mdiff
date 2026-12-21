@@ -171,6 +171,52 @@ final class ReviewModel {
 
     func cancelDraft() { draft = nil }
 
+    // MARK: - navigation & search
+
+    enum NavRequest: Equatable { case nextChange, prevChange }
+    /// consumed (and cleared) by the diff table
+    var navRequest: NavRequest?
+    @ObservationIgnored private var lastJumped: UUID?
+
+    var searchVisible = false
+    var searchQuery = ""
+    var searchIndex = 0
+    var searchMatchCount = 0
+
+    func showSearch() { searchVisible = true }
+    func hideSearch() { searchVisible = false; searchQuery = ""; searchIndex = 0 }
+    func searchStep(_ delta: Int) {
+        guard searchMatchCount > 0 else { return }
+        searchVisible = true
+        searchIndex = ((searchIndex + delta) % searchMatchCount + searchMatchCount) % searchMatchCount
+    }
+
+    /// file order as shown in the tree
+    var orderedPaths: [String] {
+        func flatten(_ nodes: [FileNode]) -> [String] {
+            nodes.flatMap { n in n.change.map { [$0.path] } ?? flatten(n.children ?? []) }
+        }
+        return flatten(FileTreeBuilder.build(files))
+    }
+
+    func selectFile(offset: Int) {
+        let paths = orderedPaths
+        guard !paths.isEmpty else { return }
+        let i = selectedPath.flatMap { paths.firstIndex(of: $0) } ?? -1
+        selectedPath = paths[max(0, min(paths.count - 1, i + offset))]
+    }
+
+    func jumpComment(forward: Bool) {
+        guard let next = ReviewNavigation.nextComment(after: lastJumped, in: annotations, forward: forward) else { return }
+        lastJumped = next.id
+        selectedPath = next.path
+        jumpRequest = next
+    }
+
+    func commentOnSelectedFile() {
+        if let p = selectedPath { beginFileComment(path: p) }
+    }
+
     private func save() {
         do { try store.saveAnnotations(sessionID, annotations) } catch { loadError = "autosave failed: \(error)" }
     }

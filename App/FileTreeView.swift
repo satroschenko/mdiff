@@ -54,6 +54,8 @@ enum FileTreeBuilder {
 struct FileTreeView: View {
     @Bindable var model: ReviewModel
     @State private var onlyCommented = false
+    /// directories the user folded; everything starts expanded
+    @State private var collapsed: Set<String> = []
 
     private var visibleFiles: [FileChange] {
         guard onlyCommented else { return model.files }
@@ -66,10 +68,7 @@ struct FileTreeView: View {
             List(selection: Binding(get: { model.selectedPath }, set: { id in
                 if let id, !id.hasPrefix("dir:") { model.selectedPath = id }
             })) {
-                OutlineGroup(FileTreeBuilder.build(visibleFiles), children: \.children) { node in
-                    FileRow(node: node, count: node.change.map { c in model.annotations.filter { $0.path == c.path }.count } ?? 0)
-                        .tag(node.id)
-                }
+                TreeNodes(nodes: FileTreeBuilder.build(visibleFiles), model: model, collapsed: $collapsed)
             }
             .listStyle(.sidebar)
             Divider()
@@ -123,6 +122,31 @@ struct FileRow: View {
         case .modified: return .orange
         case .renamed: return .blue
         case .contextOnly: return .secondary
+        }
+    }
+}
+
+/// Recursive tree with directories expanded by default.
+struct TreeNodes: View {
+    let nodes: [FileNode]
+    let model: ReviewModel
+    @Binding var collapsed: Set<String>
+
+    var body: some View {
+        ForEach(nodes) { node in
+            if let children = node.children {
+                DisclosureGroup(isExpanded: Binding(get: { !collapsed.contains(node.id) }, set: { open in
+                    if open { collapsed.remove(node.id) } else { collapsed.insert(node.id) }
+                })) {
+                    TreeNodes(nodes: children, model: model, collapsed: $collapsed)
+                } label: {
+                    FileRow(node: node, count: 0)
+                }
+                .tag(node.id)
+            } else {
+                FileRow(node: node, count: model.annotations.filter { $0.path == node.id }.count)
+                    .tag(node.id)
+            }
         }
     }
 }
