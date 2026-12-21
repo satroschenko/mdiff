@@ -48,24 +48,43 @@ final class Flag: @unchecked Sendable {
     }
 
     @Test func appBlipDoesNotAbort() async throws {
-        // two "gone" windows of 300 ms each, separated by 200 ms alive; grace 500 ms.
+        // virtual time: app gone 0–300 ms, alive 300–500 ms, gone 500–800 ms, done at 800 ms; grace 500 ms.
         // Only a waiter that resets its timer when the app reappears survives.
         let s = try tempStore()
         let id = try s.create(req).id
-        let alive = Flag(false)
-        Task {
-            try await Task.sleep(for: .milliseconds(300))
-            alive.value = true
-            try await Task.sleep(for: .milliseconds(200))
-            alive.value = false
-            try await Task.sleep(for: .milliseconds(300))
-            try s.setStatus(id, .done)
-        }
-        #expect(try await waiter(s, alive: alive, grace: .milliseconds(500)).wait(id) == .done(""))
+        let t = VirtualTime()
+        let w = SessionWaiter(store: s, pollInterval: .milliseconds(10), graceAfterAppGone: .milliseconds(500),
+                              isAppAlive: { let ms = t.ms; return ms >= 300 && ms < 500 },
+                              now: { .milliseconds(t.ms) },
+                              sleep: { d in
+                                  t.advance(d)
+                                  if t.ms >= 800 { try s.setStatus(id, .done) }
+                              })
+        #expect(try await w.wait(id) == .done(""))
+    }
+
+    @Test func virtualAppGoneAfterGrace() async throws {
+        let s = try tempStore()
+        let id = try s.create(req).id
+        let t = VirtualTime()
+        let w = SessionWaiter(store: s, pollInterval: .milliseconds(10), graceAfterAppGone: .milliseconds(500),
+                              isAppAlive: { false }, now: { .milliseconds(t.ms) }, sleep: { t.advance($0) })
+        #expect(try await w.wait(id) == .appGone)
+        #expect(t.ms >= 500 && t.ms <= 520)
     }
 
     @Test func unknownSessionThrows() async throws {
         let s = try tempStore()
         await #expect(throws: MDiffError.sessionNotFound("nope")) { try await waiter(s).wait("nope") }
+    }
+}
+
+final class VirtualTime: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+    var ms: Int { lock.withLock { value } }
+    func advance(_ d: Duration) {
+        let (sec, atto) = d.components
+        lock.withLock { value += Int(sec) * 1000 + Int(atto / 1_000_000_000_000_000) }
     }
 }
