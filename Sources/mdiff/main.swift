@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 import MDiffCore
 
-let version = "mdiff 0.2.0"
+let version = "mdiff 0.3.0"
 let bundleID = "com.mdiff.app"
 
 func eprint(_ s: String) { FileHandle.standardError.write(Data((s + "\n").utf8)) }

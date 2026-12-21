@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0
+
+- App icon
+- Signed and notarized universal builds (Apple silicon and Intel) on the Releases page
+- The text size setting also applies to the file list, the comments panel and comment cards
+- One button for the comments panel instead of two
+
 ## 0.2.0
 
 - Color themes: pick any of the 270 highlight.js themes, separately for light and dark mode

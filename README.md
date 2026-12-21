@@ -1,3 +1,5 @@
+<img src="docs/images/icon.png" width="128" alt="mDiff icon">
+
 # mDiff
 
 **Review code changes in a real Mac window, leave comments with the mouse, and send them back to your AI agent.**
@@ -27,17 +29,16 @@ for a GUI for people who prefer a mouse and a window.
 
 ## Install
 
-You need macOS 14 or newer, Xcode 16 or newer, and [XcodeGen](https://github.com/yonaskolb/XcodeGen):
+1. Download `mDiff-<version>.dmg` from the [latest release](https://github.com/satroschenko/mdiff/releases/latest).
+2. Open it and drag **mDiff** to **Applications**.
+3. Add the `mdiff` command to your terminal:
 
 ```sh
-brew install xcodegen
-git clone https://github.com/satroschenko/mdiff.git
-cd mdiff
-make install
+sudo ln -sf /Applications/mDiff.app/Contents/Helpers/mdiff /usr/local/bin/mdiff
 ```
 
-This puts `mDiff.app` in `~/Applications` and the `mdiff` command in `~/.local/bin`.
-Make sure `~/.local/bin` is in your `PATH`.
+mDiff needs macOS 14 or newer and runs on Apple silicon and Intel Macs. Releases are signed and notarized by Apple,
+so macOS opens them without warnings.
 
 ## Quick start
 
@@ -167,11 +168,17 @@ Set `MDIFF_HOME` to keep sessions somewhere else.
 
 ## Development
 
+You need Xcode 16 or newer and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
+
 ```sh
 make test     # unit tests for the core library
 make app      # build the app into ./build
-make install  # build and install
+make install  # build, put mDiff.app in ~/Applications and mdiff in ~/.local/bin
 ```
+
+To release, bump the version in `project.yml` and `Sources/mdiff/main.swift`, add a `CHANGELOG.md` entry,
+and push a tag like `v0.3.0`. GitHub Actions builds a universal app, signs and notarizes it with
+`scripts/release.sh`, and attaches the DMG and ZIP to a new release.
 
 The code is split into `Sources/MDiffCore` (diff parsing, comments, layout logic; fully tested),
 `Sources/mdiff` (the command), and `App` (the SwiftUI + AppKit app).
