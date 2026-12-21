@@ -17,11 +17,14 @@ struct CommentsPanel: View {
 
     var body: some View {
         if model.annotations.isEmpty {
-            ContentUnavailableView {
-                Label("No comments yet", systemImage: "text.bubble")
-            } description: {
-                Text("Hover a line number and click +, or drag over line numbers to comment on a range.")
+            VStack(spacing: 10) {
+                Image(systemName: "text.bubble").font(.system(size: 28)).foregroundStyle(.tertiary)
+                Text("No comments yet").font(.headline)
+                Text("Click + next to a line number, or drag over several line numbers to comment on a range.")
+                    .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
+            .padding(20)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             List {
                 ForEach(grouped, id: \.path) { group in

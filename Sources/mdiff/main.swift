@@ -31,6 +31,15 @@ func finish(_ outcome: WaitOutcome, id: String, output: String?) -> Int32 {
     }
 }
 
+/// Opens the session window. MDIFF_BACKGROUND=1 opens it without activating mDiff (used for screenshots/tests).
+func openWindow(_ id: String) async -> Bool {
+    let background = ProcessInfo.processInfo.environment["MDIFF_BACKGROUND"] == "1"
+    guard let url = URL(string: "mdiff://open?session=\(id)" + (background ? "&background=1" : "")) else { return false }
+    let config = NSWorkspace.OpenConfiguration()
+    config.activates = !background
+    do { _ = try await NSWorkspace.shared.open(url, configuration: config); return true } catch { return false }
+}
+
 func run() async -> Int32 {
     let store = SessionStore()
     let waiter = SessionWaiter(store: store, isAppAlive: appAlive)
@@ -66,12 +75,17 @@ func run() async -> Int32 {
                 return info.status == .done ? 0 : 2
             }
         case .wait(let id):
+            // the app crashed (or was force-quit) while the review was open: bring the window back
+            if try store.info(id).status == .open && !appAlive() { _ = await openWindow(id) }
             return finish(try await waiter.wait(id), id: id, output: nil)
         case let .review(request, output, noWait):
             // validate before opening any window: bad ref / not a repo fail fast
-            _ = try DiffLoader().files(for: request)
+            if try DiffLoader().files(for: request).isEmpty {
+                eprint("mdiff: no changes to review (untracked files need 'git add -N <file>' or -F <file>)")
+                return 0
+            }
             let session = try store.create(request)
-            guard let url = URL(string: "mdiff://open?session=\(session.id)"), NSWorkspace.shared.open(url) else {
+            guard await openWindow(session.id) else {
                 try? store.setStatus(session.id, .cancelled)
                 eprint("mdiff: mDiff.app not found; run 'make install' in the mDiff repo")
                 return 4

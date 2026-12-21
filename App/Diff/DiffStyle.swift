@@ -1,4 +1,40 @@
 import AppKit
+import MDiffCore
+
+/// User preferences shared by the settings window and the diff view.
+enum Prefs {
+    static let fontSize = "fontSize"
+    static let fontFamily = "fontFamily"          // "" = system monospaced (SF Mono)
+    static let lightTheme = "lightTheme"
+    static let darkTheme = "darkTheme"
+    static let appearance = "appearance"          // system | light | dark
+    static let fileListStyle = "fileListStyle"    // tree | list
+
+    static let defaultFontSize = 14.0
+    static let fontSizeRange = 9.0...28.0
+
+    static func codeFont(family: String, size: CGFloat) -> NSFont {
+        if !family.isEmpty, let f = NSFontManager.shared.font(withFamily: family, traits: [], weight: 5, size: size) { return f }
+        return NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
+    }
+
+    /// Installed fixed-pitch font families, for the settings picker.
+    static func monospacedFamilies() -> [String] {
+        NSFontManager.shared.availableFontFamilies.filter { fam in
+            guard !fam.hasPrefix("."), let f = NSFont(name: fam, size: 12) ?? NSFontManager.shared.font(withFamily: fam, traits: [], weight: 5, size: 12)
+            else { return false }
+            return f.isFixedPitch
+        }.sorted()
+    }
+
+    static func applyAppearance(_ value: String) {
+        switch value {
+        case "light": NSApp.appearance = NSAppearance(named: .aqua)
+        case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+        default: NSApp.appearance = nil
+        }
+    }
+}
 
 /// Fonts, metrics and colors shared by all rows.
 struct DiffStyle {
@@ -6,26 +42,41 @@ struct DiffStyle {
     let charWidth: CGFloat
     let lineHeight: CGFloat
     let gutterDigits: Int
+    let theme: CodeTheme
 
-    init(fontSize: CGFloat, maxLineNumber: Int) {
-        font = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
+    init(font: NSFont, maxLineNumber: Int, theme: CodeTheme) {
+        self.font = font
+        self.theme = theme
         charWidth = ("M" as NSString).size(withAttributes: [.font: font]).width
-        lineHeight = ceil(font.ascender - font.descender + font.leading) + 5
+        lineHeight = ceil(font.ascender - font.descender + font.leading) + ceil(font.pointSize * 0.45)
         gutterDigits = max(3, String(maxLineNumber).count)
+        let p = theme.palette
+        background = p.background.nsColor
+        text = p.foreground.nsColor
+        addedBG = p.addedLine.nsColor
+        addedGutterBG = p.addedGutter.nsColor
+        addedIntra = p.addedWord.nsColor
+        removedBG = p.removedLine.nsColor
+        removedGutterBG = p.removedGutter.nsColor
+        removedIntra = p.removedWord.nsColor
+        gutterBG = p.gutter.nsColor
+        emptyBG = p.emptySide.nsColor
+        lineNumber = p.lineNumber.nsColor
+        separator = p.separator.nsColor
+        collapsedBG = p.collapsed.nsColor
+        addedSign = p.isDark ? NSColor(srgbRed: 0.45, green: 0.85, blue: 0.55, alpha: 1) : NSColor(srgbRed: 0.1, green: 0.55, blue: 0.25, alpha: 1)
+        removedSign = p.isDark ? NSColor(srgbRed: 0.95, green: 0.5, blue: 0.5, alpha: 1) : NSColor(srgbRed: 0.75, green: 0.15, blue: 0.15, alpha: 1)
     }
 
     var gutterWidth: CGFloat { CGFloat(gutterDigits) * charWidth + 16 }
     var signWidth: CGFloat { charWidth * 2 }
 
-    static let addedBG = NSColor.systemGreen.withAlphaComponent(0.14)
-    static let addedGutterBG = NSColor.systemGreen.withAlphaComponent(0.22)
-    static let addedIntra = NSColor.systemGreen.withAlphaComponent(0.38)
-    static let removedBG = NSColor.systemRed.withAlphaComponent(0.14)
-    static let removedGutterBG = NSColor.systemRed.withAlphaComponent(0.22)
-    static let removedIntra = NSColor.systemRed.withAlphaComponent(0.38)
-    static let gutterBG = NSColor.labelColor.withAlphaComponent(0.04)
-    static let emptyBG = NSColor.labelColor.withAlphaComponent(0.035)
-    static let selectionBG = NSColor.controlAccentColor.withAlphaComponent(0.25)
-    static let commentMarker = NSColor.systemYellow
-    static let searchBG = NSColor.systemYellow.withAlphaComponent(0.55)
+    let background, text: NSColor
+    let addedBG, addedGutterBG, addedIntra: NSColor
+    let removedBG, removedGutterBG, removedIntra: NSColor
+    let gutterBG, emptyBG, lineNumber, separator, collapsedBG: NSColor
+    let addedSign, removedSign: NSColor
+    let selectionBG = NSColor.controlAccentColor.withAlphaComponent(0.25)
+    let commentMarker = NSColor.systemYellow
+    let searchBG = NSColor.systemYellow.withAlphaComponent(0.55)
 }

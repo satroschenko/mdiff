@@ -86,3 +86,28 @@ import Testing
         #expect(AnchorBuilder.anchor(for: .file, in: d).isEmpty)
     }
 }
+
+@Suite struct CollapsedSearchTests {
+    let change = FileChange(path: "f.go", status: .modified)
+    func bigDiff() -> FileDiff {
+        var lines: [DiffLine] = (1...20).map { (i: Int) in DiffLine(kind: .context, oldNumber: i, newNumber: i, text: "c\(i)") }
+        lines.append(DiffLine(kind: .removed, oldNumber: 21, newNumber: nil, text: "old"))
+        lines.append(DiffLine(kind: .added, oldNumber: nil, newNumber: 21, text: "new"))
+        lines += (22...41).map { (i: Int) in DiffLine(kind: .context, oldNumber: i, newNumber: i, text: "c\(i)") }
+        return FileDiff(change: change, lines: lines)
+    }
+
+    @Test func findsTheFoldThatHidesALine() {
+        let d = bigDiff()
+        for mode in [DiffMode.unified, .split] {
+            let rows = RowBuilder.build(diff: d, mode: mode, annotations: [], draft: nil, expanded: [], collapseThreshold: 8)
+            let lb = RowBuilder.collapsedRun(hiding: 3, rows: rows, lines: d.lines, mode: mode)
+            #expect(lb != nil, "\(mode)")
+            // expanding it makes the line visible
+            let open = RowBuilder.build(diff: d, mode: mode, annotations: [], draft: nil, expanded: [lb!], collapseThreshold: 8)
+            #expect(RowBuilder.collapsedRun(hiding: 3, rows: open, lines: d.lines, mode: mode) == nil)
+            // a visible line is not hidden
+            #expect(RowBuilder.collapsedRun(hiding: 20, rows: rows, lines: d.lines, mode: mode) == nil)
+        }
+    }
+}

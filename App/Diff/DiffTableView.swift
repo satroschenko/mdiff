@@ -9,6 +9,9 @@ struct DiffTableView: NSViewRepresentable {
     let model: ReviewModel
     let mode: DiffMode
     let fontSize: CGFloat
+    let fontFamily: String
+    let lightTheme: String
+    let darkTheme: String
     let collapseThreshold: Int
     let searchQuery: String
     let searchIndex: Int
@@ -21,7 +24,6 @@ struct DiffTableView: NSViewRepresentable {
         table.headerView = nil
         table.selectionHighlightStyle = .none
         table.intercellSpacing = .zero
-        table.backgroundColor = .textBackgroundColor
         table.gridStyleMask = []
         table.usesAutomaticRowHeights = false
         table.focusRingType = .none
@@ -38,7 +40,6 @@ struct DiffTableView: NSViewRepresentable {
         scroll.hasHorizontalScroller = true
         scroll.autohidesScrollers = true
         scroll.drawsBackground = true
-        scroll.backgroundColor = .textBackgroundColor
         context.coordinator.table = table
         context.coordinator.scroll = scroll
         scroll.contentView.postsFrameChangedNotifications = true
@@ -49,6 +50,8 @@ struct DiffTableView: NSViewRepresentable {
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         let c = context.coordinator
+        c.themeNames = (lightTheme, darkTheme)
+        c.fontFamily = fontFamily
         c.update(diff: diff, mode: mode, fontSize: fontSize, annotations: model.annotations(for: diff.change.path),
                  draft: model.draft?.path == diff.change.path ? model.draft : nil,
                  expanded: model.expandedSet(for: diff.change.path), collapseThreshold: collapseThreshold,
@@ -82,7 +85,11 @@ struct DiffTableView: NSViewRepresentable {
         private(set) var diff: FileDiff?
         private(set) var mode: DiffMode = .split
         private(set) var rows: [DisplayRow] = []
-        private(set) var style = DiffStyle(fontSize: 12, maxLineNumber: 999)
+        private(set) var style = DiffStyle(font: .monospacedSystemFont(ofSize: 12, weight: .regular), maxLineNumber: 999,
+                                           theme: HighlightrHighlighter.shared.theme(named: HighlightrHighlighter.defaultLightTheme))
+        var themeNames = (HighlightrHighlighter.defaultLightTheme, HighlightrHighlighter.defaultDarkTheme)
+        var fontFamily = ""
+        private var highlightTask: Task<Void, Never>?
         private var annotations: [Annotation] = []
         private var draft: DraftTarget?
         private var expanded: Set<Int> = []
@@ -112,7 +119,9 @@ struct DiffTableView: NSViewRepresentable {
         func update(diff: FileDiff, mode: DiffMode, fontSize: CGFloat, annotations: [Annotation], draft: DraftTarget?,
                     expanded: Set<Int>, collapseThreshold: Int, searchQuery: String, searchIndex: Int) {
             let diffChanged = self.diff != diff
-            let styleChanged = style.font.pointSize != fontSize
+            let font = Prefs.codeFont(family: fontFamily, size: fontSize)
+            let theme = currentThemeName
+            let styleChanged = style.font != font || style.theme.name != theme
             if diffChanged {
                 self.diff = diff
                 displayText = diff.lines.map { DisplayText.make($0.text) }
@@ -129,7 +138,8 @@ struct DiffTableView: NSViewRepresentable {
             }
             if diffChanged || styleChanged {
                 let maxNum = diff.lines.map { max($0.oldNumber ?? 0, $0.newNumber ?? 0) }.max() ?? 0
-                style = DiffStyle(fontSize: fontSize, maxLineNumber: maxNum)
+                style = DiffStyle(font: font, maxLineNumber: maxNum, theme: HighlightrHighlighter.shared.theme(named: theme))
+                applyBackground()
                 let longest = displayText.map { $0.utf16.count }.max() ?? 0
                 maxTextWidth = CGFloat(longest) * style.charWidth + 24
                 heightCache = [:]
@@ -164,8 +174,20 @@ struct DiffTableView: NSViewRepresentable {
             } else if searchChanged {
                 table?.reloadData()
             }
-            if searchChanged, let m = currentMatch, let row = rowIndex(forLine: m.line) {
-                table?.scrollRowToVisible(row)
+            if searchChanged, let m = currentMatch {
+                if let row = rowIndex(forLine: m.line) {
+                    table?.scrollRowToVisible(row)
+                } else if let lb = RowBuilder.collapsedRun(hiding: m.line, rows: rows, lines: diff.lines, mode: mode) {
+                    // the match is inside a folded block: unfold it, then scroll on the next update
+                    let path = diff.change.path
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self else { return }
+                        self.model.expand(lb, in: path)
+                        DispatchQueue.main.async {
+                            if let m = self.currentMatch, let row = self.rowIndex(forLine: m.line) { self.table?.scrollRowToVisible(row) }
+                        }
+                    }
+                }
             }
             startHighlightingIfNeeded()
         }
@@ -190,33 +212,46 @@ struct DiffTableView: NSViewRepresentable {
             return nil
         }
 
-        // MARK: highlighting
+        // MARK: theme & highlighting
+
+        var currentThemeName: String {
+            let dark = table?.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            return dark ? themeNames.1 : themeNames.0
+        }
+
+        func applyBackground() {
+            table?.backgroundColor = style.background
+            scroll?.backgroundColor = style.background
+        }
 
         private func startHighlightingIfNeeded() {
-            guard let diff, let table else { return }
-            let dark = table.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            let key = "\(diff.change.path)|\(dark)|\(style.font.pointSize)|\(diffGeneration)"
+            guard let diff else { return }
+            let theme = style.theme
+            let key = "\(diff.change.path)|\(theme.name)|\(style.font.fontName)|\(style.font.pointSize)|\(diffGeneration)"
             guard key != highlightKey else { return }
             highlightKey = key
+            highlightTask?.cancel()
             let lines = diff.lines
             if lines.count > 20_000 || lines.contains(where: { $0.text.utf16.count > 5_000 }) { return }
             let texts = displayText, path = diff.change.path, font = style.font
-            Task.detached(priority: .userInitiated) {
+            highlightTask = Task.detached(priority: .userInitiated) {
                 var result: [Int: NSAttributedString] = [:]
                 let hl = HighlightrHighlighter.shared
                 // new side: context + added; old side: context + removed (only if anything was removed)
                 let newIdx = lines.indices.filter { lines[$0].kind != .removed }
                 let oldIdx = lines.indices.filter { lines[$0].kind != .added }
                 // a highlighted line is used only if its text is exactly the line's text: never show wrong code
-                if let out = hl.highlight(newIdx.map { texts[$0] }.joined(separator: "\n"), path: path, dark: dark, font: font) {
+                if let out = hl.highlight(newIdx.map { texts[$0] }.joined(separator: "\n"), path: path, theme: theme, font: font) {
                     for (k, i) in newIdx.enumerated() where k < out.count && out[k].string == texts[i] { result[i] = out[k] }
                 }
+                if Task.isCancelled { return }
                 if lines.contains(where: { $0.kind == .removed }),
-                   let out = hl.highlight(oldIdx.map { texts[$0] }.joined(separator: "\n"), path: path, dark: dark, font: font) {
+                   let out = hl.highlight(oldIdx.map { texts[$0] }.joined(separator: "\n"), path: path, theme: theme, font: font) {
                     for (k, i) in oldIdx.enumerated() where k < out.count && lines[i].kind == .removed && out[k].string == texts[i] {
                         result[i] = out[k]
                     }
                 }
+                if Task.isCancelled { return }
                 await MainActor.run { [weak self] in
                     guard let self, self.highlightKey == key else { return }
                     self.highlighted = result
@@ -226,7 +261,15 @@ struct DiffTableView: NSViewRepresentable {
         }
 
         func appearanceChanged() {
+            guard let diff else { return }
+            let theme = currentThemeName
+            guard theme != style.theme.name else { return }
+            let maxNum = diff.lines.map { max($0.oldNumber ?? 0, $0.newNumber ?? 0) }.max() ?? 0
+            style = DiffStyle(font: style.font, maxLineNumber: maxNum, theme: HighlightrHighlighter.shared.theme(named: theme))
+            applyBackground()
+            highlighted = [:]
             highlightKey = ""
+            table?.reloadData()
             startHighlightingIfNeeded()
         }
 
@@ -259,7 +302,9 @@ struct DiffTableView: NSViewRepresentable {
         var contentWidth: CGFloat {
             switch mode {
             case .unified: return style.gutterWidth * 2 + style.signWidth + maxTextWidth
-            case .split: return 2 * (style.gutterWidth + style.signWidth + min(maxTextWidth, style.charWidth * 120))
+            // side by side fits the window (long lines are clipped; unified view scrolls) unless a half
+            // would show fewer than 40 characters
+            case .split: return 2 * (style.gutterWidth + style.signWidth + min(maxTextWidth, style.charWidth * 40))
             }
         }
 
@@ -271,10 +316,15 @@ struct DiffTableView: NSViewRepresentable {
             if abs(col.width - w) > 0.5 { col.width = w }
         }
 
+        private var lastVisibleWidth: CGFloat = 0
+
         @objc func clipResized() {
             resizeColumn()
+            guard abs(lastVisibleWidth - visibleWidth) > 0.5 else { return }
+            lastVisibleWidth = visibleWidth
             heightCache = [:]
-            table?.noteHeightOfRows(withIndexesChanged: IndexSet(integersIn: 0..<rows.count))
+            // headers and cards are sized to the visible width: rebuild them
+            table?.reloadData()
         }
 
         /// width of each half in split mode
@@ -409,10 +459,13 @@ struct DiffTableView: NSViewRepresentable {
             case .collapsed(_, let count):
                 let v = CollapsedRowView()
                 v.count = count
+                v.style = style
                 return v
             case .fileHeader:
+                // pinned to the visible width so "Comment on file" stays on screen when lines are wider
                 return NSHostingView(rootView: FileHeaderView(change: diff.change, isBinary: diff.isBinary, model: model)
-                    .frame(width: visibleWidth, alignment: .leading))
+                    .frame(width: visibleWidth, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .leading))
             case .comment(let id):
                 guard let a = annotations.first(where: { $0.id == id }) else { return nil }
                 return NSHostingView(rootView: CommentCard(annotation: a, model: model)
@@ -441,17 +494,17 @@ struct DiffTableView: NSViewRepresentable {
             if let h = highlighted[i] {
                 base = NSMutableAttributedString(attributedString: h)
             } else {
-                base = NSMutableAttributedString(string: displayText[i], attributes: [.font: style.font, .foregroundColor: NSColor.textColor])
+                base = NSMutableAttributedString(string: displayText[i], attributes: [.font: style.font, .foregroundColor: style.text])
             }
             if let ranges = intra[i], let diff {
-                let color = diff.lines[i].kind == .added ? DiffStyle.addedIntra : DiffStyle.removedIntra
+                let color = diff.lines[i].kind == .added ? style.addedIntra : style.removedIntra
                 for r in ranges where NSMaxRange(r) <= base.length { base.addAttribute(.backgroundColor, value: color, range: r) }
             }
             if !searchMatches.isEmpty {
                 let current = currentMatch
                 for m in searchMatches where m.line == i && NSMaxRange(m.range) <= base.length {
                     let isCurrent = current?.line == i && current?.range == m.range
-                    base.addAttribute(.backgroundColor, value: isCurrent ? NSColor.systemOrange : DiffStyle.searchBG, range: m.range)
+                    base.addAttribute(.backgroundColor, value: isCurrent ? NSColor.systemOrange : style.searchBG, range: m.range)
                 }
             }
             return base
@@ -575,7 +628,7 @@ final class CodeRowView: NSView {
             let hw = c.halfWidth
             drawHalf(li, side: .old, x: 0, width: hw, c: c, st: st)
             drawHalf(ri, side: .new, x: hw, width: bounds.width - hw, c: c, st: st)
-            NSColor.separatorColor.setFill()
+            st.separator.setFill()
             NSRect(x: hw - 0.5, y: 0, width: 1, height: bounds.height).fill()
         default:
             break
@@ -584,7 +637,7 @@ final class CodeRowView: NSView {
 
     private func drawHalf(_ i: Int?, side: Side, x: CGFloat, width: CGFloat, c: DiffTableView.Coordinator, st: DiffStyle) {
         guard let i, let l = c.line(i) else {
-            DiffStyle.emptyBG.setFill()
+            st.emptyBG.setFill()
             NSRect(x: x, y: 0, width: width, height: bounds.height).fill()
             return
         }
@@ -597,9 +650,9 @@ final class CodeRowView: NSView {
         let gutterTotal = st.gutterWidth * CGFloat(gutters.count)
         let (bg, gbg, sign): (NSColor?, NSColor, String) = {
             switch l.kind {
-            case .added: return (DiffStyle.addedBG, DiffStyle.addedGutterBG, "+")
-            case .removed: return (DiffStyle.removedBG, DiffStyle.removedGutterBG, "−")
-            case .context: return (nil, DiffStyle.gutterBG, "")
+            case .added: return (st.addedBG, st.addedGutterBG, "+")
+            case .removed: return (st.removedBG, st.removedGutterBG, "−")
+            case .context: return (nil, st.gutterBG, "")
             }
         }()
         if let bg { bg.setFill(); NSRect(x: x, y: 0, width: width, height: h).fill() }
@@ -607,15 +660,15 @@ final class CodeRowView: NSView {
         NSRect(x: x, y: 0, width: gutterTotal, height: h).fill()
 
         if c.isSelected(row: row, side: side) {
-            DiffStyle.selectionBG.setFill()
+            st.selectionBG.setFill()
             NSRect(x: x, y: 0, width: width, height: h).fill()
         }
         if c.isCommented(i) {
-            DiffStyle.commentMarker.setFill()
+            st.commentMarker.setFill()
             NSRect(x: x, y: 0, width: 3, height: h).fill()
         }
 
-        let numAttrs: [NSAttributedString.Key: Any] = [.font: st.font, .foregroundColor: NSColor.secondaryLabelColor]
+        let numAttrs: [NSAttributedString.Key: Any] = [.font: st.font, .foregroundColor: st.lineNumber]
         let textY = (h - (st.font.ascender - st.font.descender)) / 2
         for (k, n) in gutters.enumerated() {
             guard let n else { continue }
@@ -636,7 +689,7 @@ final class CodeRowView: NSView {
             plus.draw(at: NSPoint(x: r.midX - ps.width / 2, y: r.midY - ps.height / 2), withAttributes: pa)
         }
 
-        let signColor: NSColor = l.kind == .added ? .systemGreen : .systemRed
+        let signColor = l.kind == .added ? st.addedSign : st.removedSign
         (sign as NSString).draw(at: NSPoint(x: x + gutterTotal + 4, y: textY),
                                 withAttributes: [.font: st.font, .foregroundColor: signColor])
 
@@ -650,16 +703,18 @@ final class CodeRowView: NSView {
 
 final class CollapsedRowView: NSView {
     var count = 0
+    var style: DiffStyle?
     override var isFlipped: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.controlAccentColor.withAlphaComponent(0.08).setFill()
+        (style?.collapsedBG ?? NSColor.controlAccentColor.withAlphaComponent(0.08)).setFill()
         bounds.fill()
-        NSColor.separatorColor.setFill()
+        (style?.separator ?? NSColor.separatorColor).setFill()
         NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
         NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill()
         let s = "⋯  \(count) unchanged lines — click to expand" as NSString
-        let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]
+        let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: max(11, (style?.font.pointSize ?? 12) - 1)),
+                                                    .foregroundColor: style?.lineNumber ?? NSColor.secondaryLabelColor]
         let size = s.size(withAttributes: attrs)
         let visible = visibleRect
         s.draw(at: NSPoint(x: visible.midX - size.width / 2, y: (bounds.height - size.height) / 2), withAttributes: attrs)

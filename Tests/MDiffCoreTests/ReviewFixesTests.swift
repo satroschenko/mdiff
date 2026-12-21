@@ -86,3 +86,21 @@ import Testing
         #expect(try DiffLoader().diff(for: f, request: req).lines.map(\.text) == ["1", "1x"])
     }
 }
+
+@Suite struct DeferredFixesTests {
+    let loader = DiffLoader()
+
+    @Test func pureRenameInRangeShowsCommittedContentNotWorktree() throws {
+        let r = try TestRepo()
+        try r.write("old.txt", "one\ntwo\n"); try r.commitAll()
+        try r.sh("mv", "old.txt", "new.txt"); try r.commitAll()
+        try r.write("new.txt", "worktree edit\n")   // uncommitted; must not leak into HEAD~1..HEAD
+        for base in ["HEAD~1..HEAD", "HEAD~1...HEAD"] {
+            let req = r.request(base: base)
+            let files = try loader.files(for: req)
+            #expect(files.map(\.path) == ["new.txt"])
+            let d = try loader.diff(for: files[0], request: req)
+            #expect(d.lines.map(\.text) == ["one", "two"], "\(base)")
+        }
+    }
+}

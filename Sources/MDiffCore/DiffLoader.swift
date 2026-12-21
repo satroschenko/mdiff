@@ -93,6 +93,12 @@ public struct DiffLoader: Sendable {
 
     private func newSideContent(_ path: String, request r: ReviewRequest, root: String) throws -> String {
         if let against = r.against { return try git.run(["show", "\(against):\(path)"], cwd: root) }
+        // a range ref (a..b / a...b) ends at b, or HEAD when b is omitted
+        if let base = r.base, let range = base.range(of: "..") {
+            var end = String(base[range.upperBound...])
+            if end.hasPrefix(".") { end.removeFirst() }
+            return try git.run(["show", "\(end.isEmpty ? "HEAD" : end):\(path)"], cwd: root)
+        }
         if r.staged { return try git.run(["show", ":\(path)"], cwd: root) }
         return (try? String(contentsOfFile: root + "/" + path, encoding: .utf8)) ?? ""
     }

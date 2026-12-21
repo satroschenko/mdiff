@@ -15,6 +15,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                                                      andEventID: AEEventID(kAEGetURL))
     }
 
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        Prefs.applyAppearance(UserDefaults.standard.string(forKey: Prefs.appearance) ?? "system")
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -35,14 +39,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard let s = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue,
               let comps = URLComponents(string: s), comps.scheme == "mdiff", comps.host == "open",
               let id = comps.queryItems?.first(where: { $0.name == "session" })?.value else { return }
-        openSession(id)
+        openSession(id, background: comps.queryItems?.contains { $0.name == "background" && $0.value == "1" } ?? false)
     }
 
     @MainActor
-    func openSession(_ id: String) {
-        NSApp.activate(ignoringOtherApps: true)
+    func openSession(_ id: String, background: Bool = false) {
+        if !background { NSApp.activate(ignoringOtherApps: true) }
         if let w = windows[id] {
-            w.makeKeyAndOrderFront(nil)
+            if background { w.orderFront(nil) } else { w.makeKeyAndOrderFront(nil) }
             return
         }
         guard let model = try? ReviewModel(sessionID: id, store: store) else {
@@ -71,7 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.onClose = { [weak self] in self?.close(id) }
         windows[id] = window
         models[id] = model
-        window.makeKeyAndOrderFront(nil)
+        if background { window.orderFront(nil) } else { window.makeKeyAndOrderFront(nil) }
         Task { await model.load() }
     }
 

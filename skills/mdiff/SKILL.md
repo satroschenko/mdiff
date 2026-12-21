@@ -20,6 +20,12 @@ comments, and presses **Done**. The comments come back to you as structured text
 | everything tracked | `mdiff --all-files -X vendor/` |
 | a plan / any file (even outside git) | `mdiff --only /abs/path/plan.md --title "Plan review"` |
 
+**New files you created are invisible to git until added.** Before reviewing them, run
+`git add -N <file>` (intent-to-add, nothing is staged) or pass them with `-F <file>`.
+
+If there is nothing to review, mdiff opens no window: it prints `mdiff: no changes to review` to stderr
+and exits 0 with empty stdout. Check that you are reviewing the right scope before treating this as approval.
+
 ### Blocking (default) — you wait for the review
 
 Run `mdiff ...` with the Bash tool and a long timeout (reviews take minutes; use the max timeout or
@@ -30,6 +36,7 @@ background mode). It returns when the user clicks Done or Cancel.
 Run `mdiff ...` with Bash `run_in_background: true`. You are notified when it exits; then read its output.
 Alternative: `mdiff --no-wait ...` prints `session: <id>` and `file: <path>` immediately; later use
 `mdiff wait <id>` (blocks) or `mdiff result <id>` (instant: exit 0 done, 2 still open, 3 cancelled).
+If mDiff crashed while the review was open, `mdiff wait <id>` reopens the window with the comments made so far.
 
 ## Exit codes — check them
 

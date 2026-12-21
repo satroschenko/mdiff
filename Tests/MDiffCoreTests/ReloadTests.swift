@@ -48,3 +48,21 @@ import Testing
         #expect(WatchFilter.isRelevant("/private/tmp/r/a.go", root: "/tmp/r"))
     }
 }
+
+@Suite struct GitIgnoreFilterTests {
+    @Test func dropsIgnoredPaths() throws {
+        let r = try TestRepo()
+        try r.write(".gitignore", "build/\n*.log\n")
+        try r.write("src/a.swift", "x"); try r.commitAll()
+        try r.write("build/out.o", "x"); try r.write("debug.log", "x")
+        let paths = [r.path + "/build/out.o", r.path + "/debug.log", r.path + "/src/a.swift", r.path + "/.gitignore"]
+        let kept = GitIgnore.unignored(paths, root: r.path, git: ProcessGitRunner())
+        #expect(kept == [r.path + "/src/a.swift", r.path + "/.gitignore"])
+    }
+
+    @Test func keepsEverythingWhenNothingIsIgnored() throws {
+        let r = try TestRepo()
+        try r.write("a.txt", "x"); try r.commitAll()
+        #expect(GitIgnore.unignored([r.path + "/a.txt"], root: r.path, git: ProcessGitRunner()) == [r.path + "/a.txt"])
+    }
+}

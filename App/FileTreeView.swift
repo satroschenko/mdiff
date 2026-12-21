@@ -56,6 +56,7 @@ struct FileTreeView: View {
     @State private var onlyCommented = false
     /// directories the user folded; everything starts expanded
     @State private var collapsed: Set<String> = []
+    @AppStorage(Prefs.fileListStyle) private var style = "tree"
 
     private var visibleFiles: [FileChange] {
         guard onlyCommented else { return model.files }
@@ -63,20 +64,48 @@ struct FileTreeView: View {
         return model.files.filter { commented.contains($0.path) }
     }
 
+    private var selection: Binding<String?> {
+        Binding(get: { model.selectedPath }, set: { id in
+            if let id, !id.hasPrefix("dir:") { model.selectedPath = id }
+        })
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            List(selection: Binding(get: { model.selectedPath }, set: { id in
-                if let id, !id.hasPrefix("dir:") { model.selectedPath = id }
-            })) {
-                TreeNodes(nodes: FileTreeBuilder.build(visibleFiles), model: model, collapsed: $collapsed)
+            if style == "list" {
+                List(selection: selection) {
+                    ForEach(FileGrouping.byDirectory(visibleFiles), id: \.directory) { group in
+                        Section(group.directory.isEmpty ? "/" : group.directory) {
+                            ForEach(group.files) { f in
+                                FileRow(node: FileNode(id: f.path, name: (f.path as NSString).lastPathComponent, children: nil, change: f),
+                                        count: model.annotations.filter { $0.path == f.path }.count)
+                                    .tag(f.path)
+                            }
+                        }
+                    }
+                }
+                .listStyle(.sidebar)
+            } else {
+                List(selection: selection) {
+                    TreeNodes(nodes: FileTreeBuilder.build(visibleFiles), model: model, collapsed: $collapsed)
+                }
+                .listStyle(.sidebar)
             }
-            .listStyle(.sidebar)
             Divider()
-            Toggle("Only commented", isOn: $onlyCommented)
-                .toggleStyle(.checkbox)
-                .font(.callout)
-                .padding(8)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 8) {
+                Toggle("Only commented", isOn: $onlyCommented)
+                    .toggleStyle(.checkbox)
+                Spacer()
+                Picker("Show files as", selection: $style) {
+                    Image(systemName: "list.bullet.indent").help("Folder tree").tag("tree")
+                    Image(systemName: "list.bullet").help("Flat list grouped by folder").tag("list")
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+            }
+            .font(.callout)
+            .padding(8)
         }
     }
 }

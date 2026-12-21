@@ -75,3 +75,34 @@ import Testing
         #expect(out[0].target == .lines(side: .new, start: 2, end: 2, marker: .added))
     }
 }
+
+@Suite struct RelocatorNeighbourTests {
+    let change = FileChange(path: "f.go", status: .modified)
+    func added(_ texts: [String]) -> FileDiff {
+        FileDiff(change: change, lines: texts.enumerated().map { DiffLine(kind: .added, oldNumber: nil, newNumber: $0 + 1, text: $1) })
+    }
+
+    @Test func editedSingleLineFollowsItsNeighbours() {
+        let old = added(["a", "b", "target", "c", "d"])
+        let new = added(["new1", "new2", "a", "b", "target EDITED", "c", "d"])
+        let ann = Annotation(path: "f.go", target: .lines(side: .new, start: 3, end: 3, marker: .added), text: "x", anchor: ["target"])
+        let out = AnnotationRelocator.relocate([ann], from: old, in: new)
+        #expect(out[0].target == .lines(side: .new, start: 5, end: 5, marker: .added))
+        #expect(!out[0].stale)
+    }
+
+    @Test func withoutMatchingNeighboursItStaysStale() {
+        let old = added(["a", "target", "c"])
+        let new = added(["x", "target EDITED", "y"])
+        let ann = Annotation(path: "f.go", target: .lines(side: .new, start: 2, end: 2, marker: .added), text: "x", anchor: ["target"])
+        #expect(AnnotationRelocator.relocate([ann], from: old, in: new)[0].stale)
+    }
+
+    @Test func reconcilePassesOldDiffs() {
+        let old = added(["a", "t", "c"])
+        let new = added(["z", "a", "t2", "c"])
+        let ann = Annotation(path: "f.go", target: .lines(side: .new, start: 2, end: 2, marker: .added), text: "x", anchor: ["t"])
+        let out = ReloadPlanner.reconcile([ann], oldDiffs: ["f.go": old], newDiffs: ["f.go": new], presentPaths: ["f.go"])
+        #expect(out[0].target == .lines(side: .new, start: 3, end: 3, marker: .added))
+    }
+}

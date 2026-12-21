@@ -69,11 +69,20 @@ final class ReviewModel {
     private func startWatching() {
         guard watcher == nil, request.against == nil else { return }   // a two-ref diff never changes
         var roots: [String] = []
-        if let root = loader.repoRoot(cwd: request.cwd) { roots.append(root) }
+        let repoRoot = loader.repoRoot(cwd: request.cwd)
+        if let repoRoot { roots.append(repoRoot) }
         for f in files where f.status == .contextOnly && f.path.hasPrefix("/") {
             roots.append((f.path as NSString).deletingLastPathComponent)
         }
-        watcher = FileWatcher(roots: Array(Set(roots))) { [weak self] in
+        // build output, node_modules etc. (gitignored) shouldn't raise the "files changed" banner
+        let filter: @Sendable ([String]) -> [String] = { paths in
+            guard let repoRoot else { return paths }
+            let check = { (p: String) in WatchFilter.isRelevant(p, root: repoRoot) && !p.contains("/.git/") }
+            let inRepo = paths.filter(check)
+            let outside = paths.filter { !check($0) }
+            return outside + GitIgnore.unignored(inRepo, root: repoRoot, git: ProcessGitRunner())
+        }
+        watcher = FileWatcher(roots: Array(Set(roots)), filter: filter) { [weak self] in
             Task { @MainActor in self?.filesChanged = true }
         }
     }
@@ -91,7 +100,7 @@ final class ReviewModel {
                 guard let change = newFiles.first(where: { $0.path == path }) else { continue }
                 newDiffs[path] = try await Task.detached { try loader.diff(for: change, request: req) }.value
             }
-            annotations = ReloadPlanner.reconcile(annotations, newDiffs: newDiffs, presentPaths: present)
+            annotations = ReloadPlanner.reconcile(annotations, oldDiffs: diffs, newDiffs: newDiffs, presentPaths: present)
             files = newFiles
             diffs = newDiffs
             fileErrors = [:]

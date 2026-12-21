@@ -11,38 +11,60 @@ struct ReviewWindowView: View {
                 .navigationSplitViewColumnWidth(min: 180, ideal: 260, max: 500)
         } detail: {
             detail
+                .toolbar { mainToolbar }
         }
         .inspector(isPresented: $showComments) {
             CommentsPanel(model: model)
                 .inspectorColumnWidth(min: 220, ideal: 300, max: 500)
-        }
-        .toolbar {
-            ToolbarItem(placement: .navigation) {
-                Picker("Mode", selection: $model.mode) {
-                    Text("Split").tag(DiffMode.split)
-                    Text("Unified").tag(DiffMode.unified)
+                // the inspector's own toolbar item keeps the main buttons from sliding over the panel
+                .toolbar {
+                    ToolbarItem(placement: .primaryAction) { commentsToggle }
                 }
-                .pickerStyle(.segmented)
-                .frame(width: 160)
-            }
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button("Cancel") { model.cancel() }
-                Button { model.finish() } label: {
-                    Label("Done (\(model.annotations.count))", systemImage: "checkmark.circle.fill")
-                        .labelStyle(.titleAndIcon)
-                }
-                .keyboardShortcut(.return, modifiers: .command)
-                .buttonStyle(.borderedProminent)
-                .disabled(model.draft != nil)
-                .help(model.draft != nil ? "Finish or cancel the comment you are writing first" : "Send comments and close (⌘↵)")
-                Button { showComments.toggle() } label: { Image(systemName: "sidebar.right") }
-                    .help("Toggle comments panel (⌘⇧C)")
-                    .keyboardShortcut("c", modifiers: [.command, .shift])
-            }
         }
         .navigationTitle(model.windowTitle)
         .navigationSubtitle("\(model.files.count) file\(model.files.count == 1 ? "" : "s")")
         .frame(minWidth: 900, minHeight: 500)
+    }
+
+    @ToolbarContentBuilder private var mainToolbar: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) {
+            Picker("Layout", selection: $model.mode) {
+                Label("Side by Side", systemImage: "rectangle.split.2x1").tag(DiffMode.split)
+                Label("Unified", systemImage: "rectangle.grid.1x2").tag(DiffMode.unified)
+            }
+            .pickerStyle(.segmented)
+            .labelStyle(.iconOnly)
+            .help("Side by side (⌘1) or unified (⌘2)")
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Button("Cancel") { model.cancel() }
+                .help("Close without sending comments")
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Button { model.finish() } label: {
+                Label("Done (\(model.annotations.count))", systemImage: "checkmark")
+                    .labelStyle(.titleAndIcon)
+            }
+            .keyboardShortcut(.return, modifiers: .command)
+            .buttonStyle(.borderedProminent)
+            .disabled(draftVisible)
+            .help(draftVisible ? "Finish or cancel the comment you are writing first" : "Send comments and close (⌘↵)")
+        }
+        if !showComments {
+            ToolbarItem(placement: .primaryAction) { commentsToggle }
+        }
+    }
+
+    private var commentsToggle: some View {
+        Button { showComments.toggle() } label: { Label("Comments", systemImage: "sidebar.right") }
+            .help("Show or hide the comments panel (⌘⇧C)")
+            .keyboardShortcut("c", modifiers: [.command, .shift])
+    }
+
+    /// ⌘↵ belongs to the comment editor while it is on screen; a draft in another file doesn't block Done.
+    private var draftVisible: Bool {
+        guard let d = model.draft else { return false }
+        return d.path == model.selectedPath
     }
 
     @ViewBuilder private var detail: some View {
@@ -79,7 +101,10 @@ struct ReviewWindowView: View {
 struct DiffPane: View {
     let model: ReviewModel
     let path: String
-    @AppStorage("fontSize") private var fontSize = 12.0
+    @AppStorage(Prefs.fontSize) private var fontSize = Prefs.defaultFontSize
+    @AppStorage(Prefs.fontFamily) private var fontFamily = ""
+    @AppStorage(Prefs.lightTheme) private var lightTheme = HighlightrHighlighter.defaultLightTheme
+    @AppStorage(Prefs.darkTheme) private var darkTheme = HighlightrHighlighter.defaultDarkTheme
     @AppStorage("collapseThreshold") private var collapseThreshold = 8
 
     var body: some View {
@@ -97,6 +122,7 @@ struct DiffPane: View {
             } else if let diff = model.diffs[path] {
                 // binary files have no lines: the table shows only the header and file-level comments
                 DiffTableView(diff: diff, model: model, mode: model.mode, fontSize: fontSize,
+                              fontFamily: fontFamily, lightTheme: lightTheme, darkTheme: darkTheme,
                               collapseThreshold: collapseThreshold,
                               searchQuery: model.searchVisible ? model.searchQuery : "", searchIndex: model.searchIndex)
             } else {

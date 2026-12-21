@@ -27,3 +27,16 @@ import Testing
         w?.stop()
     }
 }
+
+@Suite(.serialized) struct FileWatcherFilterTests {
+    @Test func filterCanRejectChanges() async throws {
+        let dir = try TestRepo(git: false)
+        let hit = Flag(false)
+        let w = FileWatcher(roots: [dir.path], filter: { _ in [] }) { hit.value = true }
+        try await Task.sleep(for: .milliseconds(300))
+        try dir.write("a.txt", "x")
+        try await Task.sleep(for: .milliseconds(1500))
+        #expect(!hit.value)
+        w?.stop()
+    }
+}

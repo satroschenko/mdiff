@@ -151,3 +151,20 @@ public enum RowBuilder {
     }
 }
 
+
+extension RowBuilder {
+    /// Lower bound of the folded run that hides diff line `line`, or nil if the line is visible.
+    /// (Folds are ranges of line indices in unified mode and of split-pair indices in split mode.)
+    public static func collapsedRun(hiding line: Int, rows: [DisplayRow], lines: [DiffLine], mode: DiffMode) -> Int? {
+        let position: Int?
+        switch mode {
+        case .unified: position = line
+        case .split: position = pairs(lines).firstIndex { $0.left == line || $0.right == line }
+        }
+        guard let position else { return nil }
+        for r in rows {
+            if case let .collapsed(range, _) = r, range.contains(position) { return range.lowerBound }
+        }
+        return nil
+    }
+}
