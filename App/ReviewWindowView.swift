@@ -1,0 +1,77 @@
+import MDiffCore
+import SwiftUI
+
+struct ReviewWindowView: View {
+    @Bindable var model: ReviewModel
+    @AppStorage("showCommentsPanel") private var showComments = true
+
+    var body: some View {
+        NavigationSplitView {
+            FileTreeView(model: model)
+                .navigationSplitViewColumnWidth(min: 180, ideal: 260, max: 500)
+        } detail: {
+            detail
+        }
+        .inspector(isPresented: $showComments) {
+            CommentsPanel(model: model)
+                .inspectorColumnWidth(min: 220, ideal: 300, max: 500)
+        }
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Picker("Mode", selection: $model.mode) {
+                    Text("Split").tag(DiffMode.split)
+                    Text("Unified").tag(DiffMode.unified)
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 160)
+            }
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button("Cancel") { model.cancel() }
+                Button { model.finish() } label: {
+                    Label("Done (\(model.annotations.count))", systemImage: "checkmark.circle.fill")
+                        .labelStyle(.titleAndIcon)
+                }
+                .keyboardShortcut(.return, modifiers: .command)
+                .buttonStyle(.borderedProminent)
+                Button { showComments.toggle() } label: { Image(systemName: "sidebar.right") }
+                    .help("Toggle comments panel (⌘⇧C)")
+                    .keyboardShortcut("c", modifiers: [.command, .shift])
+            }
+        }
+        .navigationTitle(model.windowTitle)
+        .frame(minWidth: 900, minHeight: 500)
+    }
+
+    @ViewBuilder private var detail: some View {
+        if let err = model.loadError {
+            ContentUnavailableView("Cannot load diff", systemImage: "exclamationmark.triangle", description: Text(err))
+        } else if model.isLoading {
+            ProgressView()
+        } else if model.files.isEmpty {
+            ContentUnavailableView("No changes", systemImage: "checkmark.seal", description: Text("Nothing to review."))
+        } else if let path = model.selectedPath {
+            DiffPane(model: model, path: path)
+                .id(path)
+        } else {
+            ContentUnavailableView("Select a file", systemImage: "doc.text")
+        }
+    }
+}
+
+/// Placeholder until the native table lands (Task 10).
+struct DiffPane: View {
+    let model: ReviewModel
+    let path: String
+    @State private var diff: FileDiff?
+
+    var body: some View {
+        Group {
+            if let diff {
+                Text("\(diff.lines.count) lines in \(path)")
+            } else {
+                ProgressView()
+            }
+        }
+        .task { diff = await model.diff(for: path) }
+    }
+}
