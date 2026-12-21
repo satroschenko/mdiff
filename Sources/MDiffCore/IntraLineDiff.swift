@@ -2,7 +2,9 @@ import Foundation
 
 public enum IntraLineDiff {
     /// UTF-16 ranges of changed tokens in each line. Empty when the lines are mostly rewritten.
-    public static func changes(old: String, new: String, maxChangedRatio: Double = 0.6) -> (old: [NSRange], new: [NSRange]) {
+    public static func changes(old: String, new: String, maxChangedRatio: Double = 0.6, maxLength: Int = 1000) -> (old: [NSRange], new: [NSRange]) {
+        // token diff is quadratic-ish: skip very long (minified) lines
+        guard old.utf16.count <= maxLength, new.utf16.count <= maxLength else { return ([], []) }
         let o = tokenize(old), n = tokenize(new)
         let diff = n.map(\.text).difference(from: o.map(\.text))
         var removedIdx: [Int] = [], insertedIdx: [Int] = []

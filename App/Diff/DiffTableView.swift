@@ -92,6 +92,7 @@ struct DiffTableView: NSViewRepresentable {
         private var intra: [Int: [NSRange]] = [:]
         private var highlighted: [Int: NSAttributedString] = [:]   // line index → highlighted text
         private var highlightKey = ""
+        private var diffGeneration = 0
         private var commentedLines: Set<Int> = []
         private var heightCache: [String: CGFloat] = [:]
         private var maxTextWidth: CGFloat = 0
@@ -114,7 +115,8 @@ struct DiffTableView: NSViewRepresentable {
             let styleChanged = style.font.pointSize != fontSize
             if diffChanged {
                 self.diff = diff
-                displayText = diff.lines.map { $0.text.replacingOccurrences(of: "\t", with: "    ") }
+                displayText = diff.lines.map { DisplayText.make($0.text) }
+                diffGeneration += 1
                 partners = RowBuilder.partners(diff.lines)
                 intra = [:]
                 for (a, b) in partners where diff.lines[a].kind == .removed {
@@ -193,7 +195,7 @@ struct DiffTableView: NSViewRepresentable {
         private func startHighlightingIfNeeded() {
             guard let diff, let table else { return }
             let dark = table.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            let key = "\(diff.change.path)|\(dark)|\(style.font.pointSize)"
+            let key = "\(diff.change.path)|\(dark)|\(style.font.pointSize)|\(diffGeneration)"
             guard key != highlightKey else { return }
             highlightKey = key
             let lines = diff.lines
@@ -205,13 +207,15 @@ struct DiffTableView: NSViewRepresentable {
                 // new side: context + added; old side: context + removed (only if anything was removed)
                 let newIdx = lines.indices.filter { lines[$0].kind != .removed }
                 let oldIdx = lines.indices.filter { lines[$0].kind != .added }
-                if let out = hl.highlight(newIdx.map { texts[$0] }.joined(separator: "\n"), path: path, dark: dark, font: font),
-                   out.count >= newIdx.count - 1 {
-                    for (k, i) in newIdx.enumerated() where k < out.count { result[i] = out[k] }
+                // a highlighted line is used only if its text is exactly the line's text: never show wrong code
+                if let out = hl.highlight(newIdx.map { texts[$0] }.joined(separator: "\n"), path: path, dark: dark, font: font) {
+                    for (k, i) in newIdx.enumerated() where k < out.count && out[k].string == texts[i] { result[i] = out[k] }
                 }
                 if lines.contains(where: { $0.kind == .removed }),
                    let out = hl.highlight(oldIdx.map { texts[$0] }.joined(separator: "\n"), path: path, dark: dark, font: font) {
-                    for (k, i) in oldIdx.enumerated() where k < out.count && lines[i].kind == .removed { result[i] = out[k] }
+                    for (k, i) in oldIdx.enumerated() where k < out.count && lines[i].kind == .removed && out[k].string == texts[i] {
+                        result[i] = out[k]
+                    }
                 }
                 await MainActor.run { [weak self] in
                     guard let self, self.highlightKey == key else { return }
@@ -352,6 +356,15 @@ struct DiffTableView: NSViewRepresentable {
             selection = nil
             if !lines.isEmpty { model.beginComment(lines: lines, path: diff.change.path) }
             table?.needsDisplay = true
+        }
+
+        /// Shift-click: grow the open line draft (same file, same side in split mode) to the clicked line.
+        func extendDraft(toLine line: Int, side: Side?) -> Bool {
+            guard let diff, let d = model.draft, d.path == diff.change.path,
+                  case let .lines(dside, _, _, _) = d.target, side == nil || side == dside,
+                  let t = RangeRules.extend(d.target, toLine: line, in: diff) else { return false }
+            model.extendDraft(to: t)
+            return true
         }
 
         func expandCollapsed(row: Int) {
@@ -508,11 +521,10 @@ final class DiffNSTableView: NSTableView {
         let h = c.hit(row: r, x: x)
         guard h.line != nil else { return }
         if h.inGutter || event.clickCount == 2 {
-            if event.modifierFlags.contains(.shift), let sel = c.selection {
-                c.selection = (sel.anchor, r, sel.side)
-            } else {
-                c.selection = (r, r, h.side)
+            if event.modifierFlags.contains(.shift), let line = h.line, c.extendDraft(toLine: line, side: h.side) {
+                return
             }
+            c.selection = (r, r, h.side)
             needsDisplay = true
             if event.clickCount == 2 { c.finishSelection() }
         }

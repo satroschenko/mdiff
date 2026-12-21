@@ -34,11 +34,19 @@ public struct DiffLoader: Sendable {
         return root.isEmpty ? nil : root
     }
 
-    private func baseArgs(_ r: ReviewRequest) -> [String] {
+    private func baseArgs(_ r: ReviewRequest, root: String) -> [String] {
         var a = ["diff", "--no-color", "--no-ext-diff"]
         if r.staged { a.append("--cached") }
-        a += [r.base, r.against].compactMap { $0 }
-        return a
+        let refs = [r.base, r.against].compactMap { $0 }
+        if refs.isEmpty && !r.staged {
+            // spec §5.1: no ref = working tree vs HEAD (staged + unstaged); a repo without commits has no HEAD
+            if hasHead(root) { a.append("HEAD") } else { a.append("--cached") }
+        }
+        return a + refs
+    }
+
+    private func hasHead(_ root: String) -> Bool {
+        (try? git.run(["rev-parse", "--verify", "--quiet", "HEAD"], cwd: root)) != nil
     }
 
     public func files(for r: ReviewRequest) throws -> [FileChange] {
@@ -47,7 +55,7 @@ public struct DiffLoader: Sendable {
             return r.only.map { FileChange(path: $0, status: .contextOnly) }.sorted { $0.path < $1.path }
         }
 
-        var changed = try parseNameStatus(git.run(baseArgs(r) + ["--name-status", "-z", "-M"], cwd: root))
+        var changed = try parseNameStatus(git.run(baseArgs(r, root: root) + ["--name-status", "-z", "-M"], cwd: root))
 
         if r.allFiles {
             let tracked = try git.run(["ls-files", "-z"], cwd: root).split(separator: "\0").map(String.init)
@@ -72,7 +80,7 @@ public struct DiffLoader: Sendable {
     public func diff(for f: FileChange, request r: ReviewRequest) throws -> FileDiff {
         if f.status == .contextOnly { return try contextDiff(f, request: r) }
         guard let root = repoRoot(cwd: r.cwd) else { throw MDiffError.notARepository(r.cwd) }
-        var args = baseArgs(r) + ["-M", "-U1000000", "--"]
+        var args = baseArgs(r, root: root) + ["-M", "-U1000000", "--"]
         if let old = f.oldPath { args.append(old) }
         args.append(f.path)
         let parsed = UnifiedDiffParser.parse(try git.run(args, cwd: root))

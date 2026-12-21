@@ -18,7 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        let withComments = models.values.filter { !$0.annotations.isEmpty }
+        let withComments = models.values.filter { !$0.annotations.isEmpty || $0.hasUnsavedDraft }
         if !withComments.isEmpty {
             let alert = NSAlert()
             alert.messageText = "Quit mDiff?"

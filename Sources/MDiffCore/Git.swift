@@ -31,6 +31,7 @@ public struct ProcessGitRunner: GitRunner {
         var env = ProcessInfo.processInfo.environment
         env["GIT_OPTIONAL_LOCKS"] = "0"
         env["GIT_PAGER"] = "cat"
+        env["GIT_LITERAL_PATHSPECS"] = "1"   // file names like app/[id]/page.ts must not glob-match others
         p.environment = env
         // stderr goes to a temp file: draining a second pipe concurrently needs a thread,
         // and GCD/cooperative pools can be exhausted by callers blocking on us.

@@ -1,5 +1,6 @@
 import AppKit
 import Highlightr
+import MDiffCore
 
 protocol SyntaxHighlighter: Sendable {
     /// One attributed string per line of `code`; nil → render plain.
@@ -30,20 +31,7 @@ final class HighlightrHighlighter: SyntaxHighlighter, @unchecked Sendable {
         let full = NSRange(location: 0, length: m.length)
         m.removeAttribute(.backgroundColor, range: full)
         m.addAttribute(.font, value: font, range: full)
-        return Self.splitLines(m)
-    }
-
-    static func splitLines(_ s: NSAttributedString) -> [NSAttributedString] {
-        let ns = s.string as NSString
-        var lines: [NSAttributedString] = []
-        var start = 0
-        while start < ns.length {
-            var end = 0, contentsEnd = 0
-            ns.getLineStart(nil, end: &end, contentsEnd: &contentsEnd, for: NSRange(location: start, length: 0))
-            lines.append(s.attributedSubstring(from: NSRange(location: start, length: contentsEnd - start)))
-            start = end
-        }
-        return lines
+        return AttributedLines.split(m)
     }
 
     static let extensionMap: [String: String] = [

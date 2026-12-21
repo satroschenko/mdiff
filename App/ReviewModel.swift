@@ -13,7 +13,12 @@ final class ReviewModel {
     var mode: DiffMode = DiffMode(rawValue: UserDefaults.standard.string(forKey: "diffMode") ?? "") ?? .split {
         didSet { UserDefaults.standard.set(mode.rawValue, forKey: "diffMode") }
     }
+    /// fatal: the file list could not be loaded
     var loadError: String?
+    /// per-file diff errors; other files stay reviewable
+    private(set) var fileErrors: [String: String] = [:]
+    /// last autosave failure, shown as a banner
+    var saveError: String?
     var isLoading = true
     /// files on disk changed since the diff was loaded (spec §7.6: frozen snapshot + banner)
     private(set) var filesChanged = false
@@ -75,6 +80,7 @@ final class ReviewModel {
 
     /// Re-reads the file list and diffs, moving comments to their new lines.
     func reload() async {
+        commitPendingDraft()
         let req = request, loader = loader
         do {
             let newFiles = try await Task.detached { try loader.files(for: req) }.value
@@ -88,8 +94,8 @@ final class ReviewModel {
             annotations = ReloadPlanner.reconcile(annotations, newDiffs: newDiffs, presentPaths: present)
             files = newFiles
             diffs = newDiffs
+            fileErrors = [:]
             if let sel = selectedPath, !present.contains(sel) { selectedPath = files.first?.path }
-            draft = nil
             filesChanged = false
             reloadGeneration += 1
             save()
@@ -105,9 +111,10 @@ final class ReviewModel {
         do {
             let d = try await Task.detached { try loader.diff(for: change, request: req) }.value
             diffs[path] = d
+            fileErrors[path] = nil
             return d
         } catch {
-            loadError = "\(error)"
+            fileErrors[path] = "\(error)"
             return nil
         }
     }
@@ -141,32 +148,44 @@ final class ReviewModel {
 
     func anchor(for target: AnnotationTarget, in diff: FileDiff) -> [String] { AnchorBuilder.anchor(for: target, in: diff) }
 
+    /// Spec §7.4: moving on (clicking another line, Edit, Reload) saves what was typed instead of dropping it.
+    func commitPendingDraft() {
+        guard let d = draft else { return }
+        let text = draftText
+        draft = nil
+        if let a = DraftCommit.annotation(from: d, text: text, existing: annotations) { addOrUpdate(a) }
+    }
+
+    var hasUnsavedDraft: Bool { draft != nil && !draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
     func beginComment(lines: [DiffLine], path: String) {
         guard let diff = diffs[path], let target = RangeRules.target(for: lines) else { return }
+        commitPendingDraft()
         draft = DraftTarget(path: path, target: target, anchor: anchor(for: target, in: diff))
     }
 
+    func extendDraft(to target: AnnotationTarget) {
+        guard let d = draft, let diff = diffs[d.path] else { return }
+        let text = draftText
+        draft = DraftTarget(path: d.path, target: target, anchor: anchor(for: target, in: diff), editing: d.editing, text: text)
+        draftText = text
+    }
+
     func beginFileComment(path: String) {
+        commitPendingDraft()
         draft = DraftTarget(path: path, target: .file, anchor: [])
     }
 
     func edit(_ id: UUID) {
+        commitPendingDraft()
         guard let a = annotations.first(where: { $0.id == id }) else { return }
         selectedPath = a.path
         draft = DraftTarget(path: a.path, target: a.target, anchor: a.anchor, editing: id, text: a.text)
     }
 
     func commitDraft(text: String) {
-        guard let d = draft else { return }
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        draft = nil
-        guard !trimmed.isEmpty else { return }
-        if let id = d.editing, var a = annotations.first(where: { $0.id == id }) {
-            a.text = trimmed
-            addOrUpdate(a)
-        } else {
-            addOrUpdate(Annotation(path: d.path, target: d.target, text: trimmed, anchor: d.anchor))
-        }
+        draftText = text
+        commitPendingDraft()
     }
 
     func cancelDraft() { draft = nil }
@@ -218,10 +237,16 @@ final class ReviewModel {
     }
 
     private func save() {
-        do { try store.saveAnnotations(sessionID, annotations) } catch { loadError = "autosave failed: \(error)" }
+        do {
+            try store.saveAnnotations(sessionID, annotations)
+            saveError = nil
+        } catch {
+            saveError = "Autosave failed: \(error)"
+        }
     }
 
     func finish() {
+        commitPendingDraft()
         save()
         try? store.setStatus(sessionID, .done)
         watcher?.stop()
@@ -229,10 +254,10 @@ final class ReviewModel {
     }
 
     func cancel() {
-        if !annotations.isEmpty {
+        if !annotations.isEmpty || hasUnsavedDraft {
             let alert = NSAlert()
             alert.messageText = "Discard review?"
-            alert.informativeText = "\(annotations.count) comment(s) will not be sent. The caller gets \"cancelled\"."
+            alert.informativeText = "\(annotations.count + (hasUnsavedDraft ? 1 : 0)) comment(s) will not be sent. The caller gets \"cancelled\"."
             alert.addButton(withTitle: "Discard")
             alert.addButton(withTitle: "Keep Reviewing")
             guard alert.runModal() == .alertFirstButtonReturn else { return }

@@ -23,6 +23,7 @@ public enum UnifiedDiffParser {
                 inHunk = true
                 continue
             }
+            if inHunk && line.hasPrefix("diff --git ") { break }   // a second file: never merge it into this one
             if !inHunk {
                 if line.hasPrefix("Binary files ") && line.hasSuffix(" differ") { isBinary = true }
                 continue

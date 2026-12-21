@@ -85,7 +85,16 @@ struct DiffPane: View {
     var body: some View {
         VStack(spacing: 0) {
             if model.searchVisible { SearchBar(model: model); Divider() }
-            if let diff = model.diffs[path] {
+            if let err = model.saveError {
+                Label(err, systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout).foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(Color.red.opacity(0.8))
+            }
+            if let err = model.fileErrors[path] {
+                ContentUnavailableView("Cannot load this file", systemImage: "exclamationmark.triangle", description: Text(err))
+            } else if let diff = model.diffs[path] {
                 // binary files have no lines: the table shows only the header and file-level comments
                 DiffTableView(diff: diff, model: model, mode: model.mode, fontSize: fontSize,
                               collapseThreshold: collapseThreshold,
