@@ -52,8 +52,23 @@ struct ReviewWindowView: View {
         } else if model.files.isEmpty {
             ContentUnavailableView("No changes", systemImage: "checkmark.seal", description: Text("Nothing to review."))
         } else if let path = model.selectedPath {
-            DiffPane(model: model, path: path)
-                .id(path)
+            VStack(spacing: 0) {
+                if model.filesChanged {
+                    HStack {
+                        Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(.orange)
+                        Text("Files changed on disk. The diff shows the state when the review started.")
+                            .font(.callout)
+                        Spacer()
+                        Button("Reload") { Task { await model.reload() } }
+                            .keyboardShortcut("r", modifiers: .command)
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(Color.orange.opacity(0.15))
+                    Divider()
+                }
+                DiffPane(model: model, path: path)
+                    .id(path)
+            }
         } else {
             ContentUnavailableView("Select a file", systemImage: "doc.text")
         }
@@ -63,13 +78,12 @@ struct ReviewWindowView: View {
 struct DiffPane: View {
     let model: ReviewModel
     let path: String
-    @State private var diff: FileDiff?
     @AppStorage("fontSize") private var fontSize = 12.0
     @AppStorage("collapseThreshold") private var collapseThreshold = 8
 
     var body: some View {
         Group {
-            if let diff {
+            if let diff = model.diffs[path] {
                 // binary files have no lines: the table shows only the header and file-level comments
                 DiffTableView(diff: diff, model: model, mode: model.mode, fontSize: fontSize,
                               collapseThreshold: collapseThreshold, searchQuery: "", searchIndex: 0)
@@ -77,6 +91,6 @@ struct DiffPane: View {
                 ProgressView()
             }
         }
-        .task { diff = await model.diff(for: path) }
+        .task(id: "\(path)|\(model.reloadGeneration)") { _ = await model.diff(for: path) }
     }
 }

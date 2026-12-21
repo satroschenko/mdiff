@@ -15,6 +15,11 @@ final class ReviewModel {
     }
     var loadError: String?
     var isLoading = true
+    /// files on disk changed since the diff was loaded (spec §7.6: frozen snapshot + banner)
+    private(set) var filesChanged = false
+    /// bumped on every reload so views re-fetch diffs
+    private(set) var reloadGeneration = 0
+    @ObservationIgnored private var watcher: FileWatcher?
     var onClose: (() -> Void)?
 
     @ObservationIgnored private let store: SessionStore
@@ -50,6 +55,44 @@ final class ReviewModel {
             if selectedPath == nil || !files.contains(where: { $0.path == selectedPath }) {
                 selectedPath = files.first?.path
             }
+            startWatching()
+        } catch {
+            loadError = "\(error)"
+        }
+    }
+
+    private func startWatching() {
+        guard watcher == nil, request.against == nil else { return }   // a two-ref diff never changes
+        var roots: [String] = []
+        if let root = loader.repoRoot(cwd: request.cwd) { roots.append(root) }
+        for f in files where f.status == .contextOnly && f.path.hasPrefix("/") {
+            roots.append((f.path as NSString).deletingLastPathComponent)
+        }
+        watcher = FileWatcher(roots: Array(Set(roots))) { [weak self] in
+            Task { @MainActor in self?.filesChanged = true }
+        }
+    }
+
+    /// Re-reads the file list and diffs, moving comments to their new lines.
+    func reload() async {
+        let req = request, loader = loader
+        do {
+            let newFiles = try await Task.detached { try loader.files(for: req) }.value
+            let present = Set(newFiles.map(\.path))
+            let wanted = Set(diffs.keys).union(annotations.map(\.path)).intersection(present)
+            var newDiffs: [String: FileDiff] = [:]
+            for path in wanted {
+                guard let change = newFiles.first(where: { $0.path == path }) else { continue }
+                newDiffs[path] = try await Task.detached { try loader.diff(for: change, request: req) }.value
+            }
+            annotations = ReloadPlanner.reconcile(annotations, newDiffs: newDiffs, presentPaths: present)
+            files = newFiles
+            diffs = newDiffs
+            if let sel = selectedPath, !present.contains(sel) { selectedPath = files.first?.path }
+            draft = nil
+            filesChanged = false
+            reloadGeneration += 1
+            save()
         } catch {
             loadError = "\(error)"
         }
@@ -135,6 +178,7 @@ final class ReviewModel {
     func finish() {
         save()
         try? store.setStatus(sessionID, .done)
+        watcher?.stop()
         onClose?()
     }
 
@@ -148,6 +192,7 @@ final class ReviewModel {
             guard alert.runModal() == .alertFirstButtonReturn else { return }
         }
         try? store.setStatus(sessionID, .cancelled)
+        watcher?.stop()
         onClose?()
     }
 }
