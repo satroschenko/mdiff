@@ -630,6 +630,11 @@ final class CodeRowView: NSView {
             drawHalf(ri, side: .new, x: hw, width: bounds.width - hw, c: c, st: st)
             st.separator.setFill()
             NSRect(x: hw - 0.5, y: 0, width: 1, height: bounds.height).fill()
+            // one marker at the left edge, whichever side the comment is on
+            if [li, ri].contains(where: { $0.map(c.isCommented) ?? false }) {
+                st.commentMarker.setFill()
+                NSRect(x: 0, y: 0, width: 3, height: bounds.height).fill()
+            }
         default:
             break
         }
@@ -663,7 +668,7 @@ final class CodeRowView: NSView {
             st.selectionBG.setFill()
             NSRect(x: x, y: 0, width: width, height: h).fill()
         }
-        if c.isCommented(i) {
+        if side == nil, c.isCommented(i) {
             st.commentMarker.setFill()
             NSRect(x: x, y: 0, width: 3, height: h).fill()
         }
@@ -712,9 +717,10 @@ final class CollapsedRowView: NSView {
         (style?.separator ?? NSColor.separatorColor).setFill()
         NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
         NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill()
-        let s = "⋯  \(count) unchanged lines — click to expand" as NSString
-        let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: max(11, (style?.font.pointSize ?? 12) - 1)),
-                                                    .foregroundColor: style?.lineNumber ?? NSColor.secondaryLabelColor]
+        let s = "⋯ \(count) unchanged lines — click to expand" as NSString
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedSystemFont(ofSize: max(10, (style?.font.pointSize ?? 12) - 2), weight: .regular),
+            .foregroundColor: (style?.lineNumber ?? NSColor.secondaryLabelColor).withAlphaComponent(0.8)]
         let size = s.size(withAttributes: attrs)
         let visible = visibleRect
         s.draw(at: NSPoint(x: visible.midX - size.width / 2, y: (bounds.height - size.height) / 2), withAttributes: attrs)

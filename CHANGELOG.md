@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.1
+
+- Comments stand out more: amber labels and markers, amber count badges in the file list
+- In side-by-side view the comment marker sits at the left edge of the row, whichever side the comment is on
+- Comments panel: clearer text and dividers between comments
+- Folder icons in the file tree, an accent-coloured "Comment on file" button
+- "Files changed on disk" banner with a warning icon and a proper Reload button
+- Folded unchanged lines are shown in the code font, quieter
+
 ## 0.3.0
 
 - App icon

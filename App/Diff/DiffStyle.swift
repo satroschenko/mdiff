@@ -1,5 +1,25 @@
 import AppKit
 import MDiffCore
+import SwiftUI
+
+/// Amber used for everything that belongs to comments: card labels, markers, count badges.
+enum CommentColors {
+    static let accent = NSColor(name: "commentAccent") { app in
+        app.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 0.93, green: 0.69, blue: 0.27, alpha: 1)
+            : NSColor(srgbRed: 0.72, green: 0.47, blue: 0.08, alpha: 1)
+    }
+    static let badge = NSColor(name: "commentBadge") { app in
+        app.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 0.78, green: 0.55, blue: 0.16, alpha: 1)
+            : NSColor(srgbRed: 0.80, green: 0.55, blue: 0.10, alpha: 1)
+    }
+}
+
+extension Color {
+    static let commentAccent = Color(nsColor: CommentColors.accent)
+    static let commentBadge = Color(nsColor: CommentColors.badge)
+}
 
 /// User preferences shared by the settings window and the diff view.
 enum Prefs {
@@ -81,6 +101,6 @@ struct DiffStyle {
     let gutterBG, emptyBG, lineNumber, separator, collapsedBG: NSColor
     let addedSign, removedSign: NSColor
     let selectionBG = NSColor.controlAccentColor.withAlphaComponent(0.25)
-    let commentMarker = NSColor.systemYellow
+    let commentMarker = CommentColors.accent
     let searchBG = NSColor.systemYellow.withAlphaComponent(0.55)
 }

@@ -32,6 +32,7 @@ struct FileHeaderView: View {
                 Label("Comment on file", systemImage: "text.bubble")
             }
             .buttonStyle(.borderless)
+            .foregroundStyle(.tint)
             .help("Add a comment about the whole file")
         }
         .font(.system(size: Prefs.panelHeaderSize(fontSize) + 1))
@@ -49,11 +50,12 @@ struct CommentCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Image(systemName: "text.bubble.fill").foregroundStyle(.yellow)
-                Text(targetLabel(annotation.target)).font(.system(size: Prefs.panelHeaderSize(fontSize))).foregroundStyle(.secondary)
+                Image(systemName: "text.bubble.fill").foregroundStyle(Color.commentAccent)
+                Text(targetLabel(annotation.target)).font(.system(size: Prefs.panelHeaderSize(fontSize), weight: .medium))
+                    .foregroundStyle(Color.commentAccent)
                 if annotation.stale {
                     Text("line not found").font(.system(size: Prefs.panelHeaderSize(fontSize) - 1, weight: .bold)).foregroundStyle(.white)
-                        .padding(.horizontal, 5).background(Capsule().fill(.orange))
+                        .padding(.horizontal, 7).padding(.vertical, 1).background(Capsule().fill(.orange))
                         .help("The commented line changed on disk; the line number may be outdated")
                 }
                 Spacer()
@@ -83,7 +85,11 @@ struct CommentEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(targetLabel(draft.target)).font(.system(size: Prefs.panelHeaderSize(fontSize))).foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                Image(systemName: "text.bubble.fill")
+                Text(targetLabel(draft.target)).font(.system(size: Prefs.panelHeaderSize(fontSize), weight: .medium))
+            }
+            .foregroundStyle(Color.commentAccent)
             TextEditor(text: $model.draftText)
                 .font(.system(size: fontSize))
                 .focused($focused)

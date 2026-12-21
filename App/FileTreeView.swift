@@ -126,7 +126,7 @@ struct FileRow: View {
             if let c = node.change {
                 Image(systemName: icon(c.status)).foregroundStyle(color(c.status)).font(.system(size: fontSize - 1)).frame(width: fontSize + 2)
             } else {
-                Image(systemName: "folder").foregroundStyle(.secondary).font(.system(size: fontSize - 1)).frame(width: fontSize + 2)
+                Image(systemName: "folder.fill").foregroundStyle(Color(nsColor: .systemBlue)).font(.system(size: fontSize - 1)).frame(width: fontSize + 2)
             }
             Text(node.name).font(.system(size: fontSize)).lineLimit(1).truncationMode(.middle)
                 .help(node.change?.oldPath.map { "\($0) → \(node.change!.path)" } ?? node.change?.path ?? node.name)
@@ -135,8 +135,8 @@ struct FileRow: View {
                 Text("\(count)")
                     .font(.system(size: max(9, fontSize - 3), weight: .bold))
                     .padding(.horizontal, 6).padding(.vertical, 1)
-                    .background(Capsule().fill(Color.yellow.opacity(0.8)))
-                    .foregroundStyle(.black)
+                    .background(Capsule().fill(Color.commentBadge))
+                    .foregroundStyle(.white)
             }
         }
     }

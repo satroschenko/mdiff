@@ -35,13 +35,16 @@ struct CommentsPanel: View {
                                 model.selectedPath = a.path
                                 model.jumpRequest = a
                             } label: {
-                                VStack(alignment: .leading, spacing: 2) {
+                                VStack(alignment: .leading, spacing: 3) {
                                     HStack {
                                         Text(targetLabel(a.target)).font(.system(size: Prefs.panelHeaderSize(fontSize))).foregroundStyle(.secondary)
                                         if a.stale { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.system(size: Prefs.panelHeaderSize(fontSize))) }
                                     }
                                     Text(a.text).lineLimit(3).font(.system(size: fontSize))
+                                        .foregroundStyle(.primary)
+                                    if a.id != group.items.last?.id { Divider().padding(.top, 6) }
                                 }
+                                .padding(.top, 2)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .contentShape(Rectangle())
                             }

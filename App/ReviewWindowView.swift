@@ -75,16 +75,20 @@ struct ReviewWindowView: View {
         } else if let path = model.selectedPath {
             VStack(spacing: 0) {
                 if model.filesChanged {
-                    HStack {
-                        Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(.orange)
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                         Text("Files changed on disk. The diff shows the state when the review started.")
                             .font(.callout)
                         Spacer()
-                        Button("Reload") { Task { await model.reload() } }
-                            .keyboardShortcut("r", modifiers: .command)
+                        Button { Task { await model.reload() } } label: {
+                            Label("Reload", systemImage: "arrow.clockwise")
+                        }
+                        .buttonStyle(.bordered)
+                        .keyboardShortcut("r", modifiers: .command)
+                        .help("Reload the changes; comments move with their lines (⌘R)")
                     }
-                    .padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(Color.orange.opacity(0.15))
+                    .padding(.horizontal, 12).padding(.vertical, 7)
+                    .background(Color.yellow.opacity(0.16))
                     Divider()
                 }
                 DiffPane(model: model, path: path)
