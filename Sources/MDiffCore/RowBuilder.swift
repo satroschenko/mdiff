@@ -1,8 +1,12 @@
-import AppKit
-import MDiffCore
+import Foundation
+
+public enum DiffMode: String, CaseIterable, Identifiable, Sendable {
+    case split, unified
+    public var id: String { rawValue }
+}
 
 /// One row of the diff table.
-enum DisplayRow: Equatable {
+public enum DisplayRow: Equatable, Sendable {
     case fileHeader
     case unified(Int)                     // index into diff.lines
     case split(left: Int?, right: Int?)   // indices into diff.lines
@@ -12,18 +16,38 @@ enum DisplayRow: Equatable {
 }
 
 /// A commentable selection: a side ("old"/"new" column in split; nil in unified) and line indices.
-struct DraftTarget: Equatable {
-    let path: String
-    let target: AnnotationTarget
-    let anchor: [String]
-    var editing: UUID?
-    var text: String = ""
+public struct DraftTarget: Equatable, Sendable {
+    public let path: String
+    public let target: AnnotationTarget
+    public let anchor: [String]
+    public var editing: UUID?
+    public var text: String
+
+    public init(path: String, target: AnnotationTarget, anchor: [String], editing: UUID? = nil, text: String = "") {
+        self.path = path
+        self.target = target
+        self.anchor = anchor
+        self.editing = editing
+        self.text = text
+    }
 }
 
-enum RowBuilder {
-    struct Pair: Equatable { var left: Int?; var right: Int? }
+public enum AnchorBuilder {
+    /// side-line texts covered by a target, used as the relocation anchor
+    public static func anchor(for target: AnnotationTarget, in diff: FileDiff) -> [String] {
+        guard case let .lines(side, start, end, _) = target else { return [] }
+        return diff.lines.compactMap { l -> String? in
+            let n = side == .new ? (l.kind == .removed ? nil : l.newNumber) : (l.kind == .added ? nil : l.oldNumber)
+            guard let n, n >= start, n <= end else { return nil }
+            return l.text
+        }
+    }
+}
 
-    static func pairs(_ lines: [DiffLine]) -> [Pair] {
+public enum RowBuilder {
+    public struct Pair: Equatable, Sendable { public var left: Int?; public var right: Int? }
+
+    public static func pairs(_ lines: [DiffLine]) -> [Pair] {
         var out: [Pair] = []
         var removed: [Int] = [], added: [Int] = []
         func flush() {
@@ -44,7 +68,7 @@ enum RowBuilder {
     }
 
     /// line index → index of the line it is paired with (for intra-line highlighting)
-    static func partners(_ lines: [DiffLine]) -> [Int: Int] {
+    public static func partners(_ lines: [DiffLine]) -> [Int: Int] {
         var m: [Int: Int] = [:]
         for p in pairs(lines) {
             if let l = p.left, let r = p.right, l != r { m[l] = r; m[r] = l }
@@ -53,14 +77,14 @@ enum RowBuilder {
     }
 
     /// does the annotation target this line (its last line)?
-    static func lineIndex(for target: AnnotationTarget, in lines: [DiffLine], end: Bool = true) -> Int? {
+    public static func lineIndex(for target: AnnotationTarget, in lines: [DiffLine], end: Bool = true) -> Int? {
         guard case let .lines(side, start, endN, _) = target else { return nil }
         let n = end ? endN : start
         return lines.firstIndex { side == .new ? ($0.newNumber == n && $0.kind != .removed) : ($0.oldNumber == n && $0.kind != .added) }
             ?? lines.firstIndex { side == .new ? $0.newNumber == n : $0.oldNumber == n }
     }
 
-    static func build(diff: FileDiff, mode: DiffMode, annotations: [Annotation], draft: DraftTarget?,
+    public static func build(diff: FileDiff, mode: DiffMode, annotations: [Annotation], draft: DraftTarget?,
                       expanded: Set<Int>, collapseThreshold: Int) -> [DisplayRow] {
         let lines = diff.lines
         var rows: [DisplayRow] = [.fileHeader]
@@ -127,32 +151,3 @@ enum RowBuilder {
     }
 }
 
-/// Fonts, metrics and colors shared by all rows.
-struct DiffStyle {
-    let font: NSFont
-    let charWidth: CGFloat
-    let lineHeight: CGFloat
-    let gutterDigits: Int
-
-    init(fontSize: CGFloat, maxLineNumber: Int) {
-        font = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
-        charWidth = ("M" as NSString).size(withAttributes: [.font: font]).width
-        lineHeight = ceil(font.ascender - font.descender + font.leading) + 5
-        gutterDigits = max(3, String(maxLineNumber).count)
-    }
-
-    var gutterWidth: CGFloat { CGFloat(gutterDigits) * charWidth + 16 }
-    var signWidth: CGFloat { charWidth * 2 }
-
-    static let addedBG = NSColor.systemGreen.withAlphaComponent(0.14)
-    static let addedGutterBG = NSColor.systemGreen.withAlphaComponent(0.22)
-    static let addedIntra = NSColor.systemGreen.withAlphaComponent(0.38)
-    static let removedBG = NSColor.systemRed.withAlphaComponent(0.14)
-    static let removedGutterBG = NSColor.systemRed.withAlphaComponent(0.22)
-    static let removedIntra = NSColor.systemRed.withAlphaComponent(0.38)
-    static let gutterBG = NSColor.labelColor.withAlphaComponent(0.04)
-    static let emptyBG = NSColor.labelColor.withAlphaComponent(0.035)
-    static let selectionBG = NSColor.controlAccentColor.withAlphaComponent(0.25)
-    static let commentMarker = NSColor.systemYellow
-    static let searchBG = NSColor.systemYellow.withAlphaComponent(0.55)
-}

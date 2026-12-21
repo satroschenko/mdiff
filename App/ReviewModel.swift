@@ -2,11 +2,6 @@ import AppKit
 import MDiffCore
 import Observation
 
-enum DiffMode: String, CaseIterable, Identifiable {
-    case split, unified
-    var id: String { rawValue }
-}
-
 @MainActor @Observable
 final class ReviewModel {
     let sessionID: String
@@ -101,15 +96,7 @@ final class ReviewModel {
     func expandedSet(for path: String) -> Set<Int> { expanded[expandedKey(path)] ?? [] }
     func expand(_ lowerBound: Int, in path: String) { expanded[expandedKey(path), default: []].insert(lowerBound) }
 
-    /// side-line texts covered by a target, used as the relocation anchor
-    func anchor(for target: AnnotationTarget, in diff: FileDiff) -> [String] {
-        guard case let .lines(side, start, end, _) = target else { return [] }
-        return diff.lines.compactMap { l -> String? in
-            let n = side == .new ? (l.kind == .removed ? nil : l.newNumber) : (l.kind == .added ? nil : l.oldNumber)
-            guard let n, n >= start, n <= end else { return nil }
-            return l.text
-        }
-    }
+    func anchor(for target: AnnotationTarget, in diff: FileDiff) -> [String] { AnchorBuilder.anchor(for: target, in: diff) }
 
     func beginComment(lines: [DiffLine], path: String) {
         guard let diff = diffs[path], let target = RangeRules.target(for: lines) else { return }
