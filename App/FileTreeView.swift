@@ -57,6 +57,7 @@ struct FileTreeView: View {
     /// directories the user folded; everything starts expanded
     @State private var collapsed: Set<String> = []
     @AppStorage(Prefs.fileListStyle) private var style = "tree"
+    @AppStorage(Prefs.fontSize) private var fontSize = Prefs.defaultFontSize
 
     private var visibleFiles: [FileChange] {
         guard onlyCommented else { return model.files }
@@ -75,21 +76,26 @@ struct FileTreeView: View {
             if style == "list" {
                 List(selection: selection) {
                     ForEach(FileGrouping.byDirectory(visibleFiles), id: \.directory) { group in
-                        Section(group.directory.isEmpty ? "/" : group.directory) {
+                        Section {
                             ForEach(group.files) { f in
                                 FileRow(node: FileNode(id: f.path, name: (f.path as NSString).lastPathComponent, children: nil, change: f),
                                         count: model.annotations.filter { $0.path == f.path }.count)
                                     .tag(f.path)
                             }
+                        } header: {
+                            Text(group.directory.isEmpty ? "/" : group.directory)
+                                .font(.system(size: Prefs.panelHeaderSize(fontSize), weight: .semibold))
                         }
                     }
                 }
                 .listStyle(.sidebar)
+                .font(.system(size: fontSize))
             } else {
                 List(selection: selection) {
                     TreeNodes(nodes: FileTreeBuilder.build(visibleFiles), model: model, collapsed: $collapsed)
                 }
                 .listStyle(.sidebar)
+                .font(.system(size: fontSize))
             }
             Divider()
             HStack(spacing: 8) {
@@ -113,20 +119,21 @@ struct FileTreeView: View {
 struct FileRow: View {
     let node: FileNode
     let count: Int
+    @AppStorage(Prefs.fontSize) private var fontSize = Prefs.defaultFontSize
 
     var body: some View {
         HStack(spacing: 6) {
             if let c = node.change {
-                Image(systemName: icon(c.status)).foregroundStyle(color(c.status)).frame(width: 14)
+                Image(systemName: icon(c.status)).foregroundStyle(color(c.status)).font(.system(size: fontSize - 1)).frame(width: fontSize + 2)
             } else {
-                Image(systemName: "folder").foregroundStyle(.secondary).frame(width: 14)
+                Image(systemName: "folder").foregroundStyle(.secondary).font(.system(size: fontSize - 1)).frame(width: fontSize + 2)
             }
-            Text(node.name).lineLimit(1).truncationMode(.middle)
+            Text(node.name).font(.system(size: fontSize)).lineLimit(1).truncationMode(.middle)
                 .help(node.change?.oldPath.map { "\($0) → \(node.change!.path)" } ?? node.change?.path ?? node.name)
             Spacer()
             if count > 0 {
                 Text("\(count)")
-                    .font(.caption2.bold())
+                    .font(.system(size: max(9, fontSize - 3), weight: .bold))
                     .padding(.horizontal, 6).padding(.vertical, 1)
                     .background(Capsule().fill(Color.yellow.opacity(0.8)))
                     .foregroundStyle(.black)

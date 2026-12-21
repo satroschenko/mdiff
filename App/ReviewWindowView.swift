@@ -16,7 +16,8 @@ struct ReviewWindowView: View {
         .inspector(isPresented: $showComments) {
             CommentsPanel(model: model)
                 .inspectorColumnWidth(min: 220, ideal: 300, max: 500)
-                // the inspector's own toolbar item keeps the main buttons from sliding over the panel
+                // the inspector's own toolbar item keeps the main buttons from sliding over the panel;
+                // it stays in the toolbar while the panel is hidden, so it is the only toggle
                 .toolbar {
                     ToolbarItem(placement: .primaryAction) { commentsToggle }
                 }
@@ -49,9 +50,6 @@ struct ReviewWindowView: View {
             .buttonStyle(.borderedProminent)
             .disabled(draftVisible)
             .help(draftVisible ? "Finish or cancel the comment you are writing first" : "Send comments and close (⌘↵)")
-        }
-        if !showComments {
-            ToolbarItem(placement: .primaryAction) { commentsToggle }
         }
     }
 

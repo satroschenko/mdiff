@@ -430,12 +430,12 @@ struct DiffTableView: NSViewRepresentable {
             switch rows[row] {
             case .unified, .split: return style.lineHeight
             case .collapsed: return style.lineHeight + 6
-            case .fileHeader: return 34
-            case .editor: return 150
+            case .fileHeader: return max(34, ceil(style.font.pointSize * 1.4 + 14))
+            case .editor: return Prefs.editorTextHeight(style.font.pointSize) + 70 + style.font.pointSize
             case .comment(let id):
                 guard let a = annotations.first(where: { $0.id == id }) else { return 40 }
                 let w = cardWidth
-                let key = "\(id)|\(a.text.hashValue)|\(Int(w))|\(a.stale)"
+                let key = "\(id)|\(a.text.hashValue)|\(Int(w))|\(a.stale)|\(style.font.pointSize)"
                 if let h = heightCache[key] { return h }
                 let host = NSHostingView(rootView: CommentCard(annotation: a, model: model).frame(width: w))
                 let h = max(44, ceil(host.fittingSize.height) + 10)

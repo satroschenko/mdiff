@@ -14,6 +14,7 @@ struct FileHeaderView: View {
     let change: FileChange
     let isBinary: Bool
     let model: ReviewModel
+    @AppStorage(Prefs.fontSize) private var fontSize = Prefs.defaultFontSize
 
     var body: some View {
         HStack(spacing: 8) {
@@ -22,7 +23,7 @@ struct FileHeaderView: View {
                 Text(old).foregroundStyle(.secondary).strikethrough()
                 Image(systemName: "arrow.right").foregroundStyle(.secondary)
             }
-            Text(change.path).font(.system(.body, design: .monospaced)).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
+            Text(change.path).font(.system(size: fontSize, design: .monospaced)).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
             if isBinary { Text("binary").font(.caption).padding(.horizontal, 5).background(Capsule().fill(.quaternary)) }
             Spacer()
             Button {
@@ -33,6 +34,7 @@ struct FileHeaderView: View {
             .buttonStyle(.borderless)
             .help("Add a comment about the whole file")
         }
+        .font(.system(size: Prefs.panelHeaderSize(fontSize) + 1))
         .padding(.horizontal, 12)
         .frame(maxHeight: .infinity)
         .background(.bar)
@@ -42,24 +44,25 @@ struct FileHeaderView: View {
 struct CommentCard: View {
     let annotation: Annotation
     let model: ReviewModel
+    @AppStorage(Prefs.fontSize) private var fontSize = Prefs.defaultFontSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Image(systemName: "text.bubble.fill").foregroundStyle(.yellow)
-                Text(targetLabel(annotation.target)).font(.caption).foregroundStyle(.secondary)
+                Text(targetLabel(annotation.target)).font(.system(size: Prefs.panelHeaderSize(fontSize))).foregroundStyle(.secondary)
                 if annotation.stale {
-                    Text("line not found").font(.caption2.bold()).foregroundStyle(.white)
+                    Text("line not found").font(.system(size: Prefs.panelHeaderSize(fontSize) - 1, weight: .bold)).foregroundStyle(.white)
                         .padding(.horizontal, 5).background(Capsule().fill(.orange))
                         .help("The commented line changed on disk; the line number may be outdated")
                 }
                 Spacer()
-                Button("Edit") { model.edit(annotation.id) }.buttonStyle(.borderless).font(.caption)
+                Button("Edit") { model.edit(annotation.id) }.buttonStyle(.borderless).font(.system(size: Prefs.panelHeaderSize(fontSize)))
                 Button(role: .destructive) { model.remove(id: annotation.id) } label: { Image(systemName: "trash") }
-                    .buttonStyle(.borderless).font(.caption).help("Delete comment")
+                    .buttonStyle(.borderless).font(.system(size: Prefs.panelHeaderSize(fontSize))).help("Delete comment")
             }
             Text(annotation.text)
-                .font(.system(size: 13))
+                .font(.system(size: fontSize))
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -74,22 +77,23 @@ struct CommentEditor: View {
     let draft: DraftTarget
     @Bindable var model: ReviewModel
     @FocusState private var focused: Bool
+    @AppStorage(Prefs.fontSize) private var fontSize = Prefs.defaultFontSize
 
     private var isEmpty: Bool { model.draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(targetLabel(draft.target)).font(.caption).foregroundStyle(.secondary)
+            Text(targetLabel(draft.target)).font(.system(size: Prefs.panelHeaderSize(fontSize))).foregroundStyle(.secondary)
             TextEditor(text: $model.draftText)
-                .font(.system(size: 13))
+                .font(.system(size: fontSize))
                 .focused($focused)
                 .scrollContentBackground(.hidden)
                 .padding(4)
                 .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .textBackgroundColor)))
                 .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor.opacity(0.6)))
-                .frame(height: 80)
+                .frame(height: Prefs.editorTextHeight(fontSize))
             HStack {
-                Text("⌘↵ to save · Esc to cancel").font(.caption2).foregroundStyle(.tertiary)
+                Text("⌘↵ to save · Esc to cancel").font(.system(size: Prefs.panelHeaderSize(fontSize) - 1)).foregroundStyle(.tertiary)
                 Spacer()
                 Button("Cancel") { model.cancelDraft() }
                     .keyboardShortcut(.cancelAction)

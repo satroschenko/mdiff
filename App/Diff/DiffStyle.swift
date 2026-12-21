@@ -12,6 +12,10 @@ enum Prefs {
 
     static let defaultFontSize = 14.0
     static let fontSizeRange = 9.0...28.0
+    /// section headers and secondary labels in the side panels follow the text size, a bit smaller
+    static func panelHeaderSize(_ fontSize: Double) -> Double { max(9, fontSize - 2) }
+    /// the comment editor's text box holds about four lines
+    static func editorTextHeight(_ fontSize: Double) -> Double { max(80, ceil(fontSize * 1.3 * 4 + 8)) }
 
     static func codeFont(family: String, size: CGFloat) -> NSFont {
         if !family.isEmpty, let f = NSFontManager.shared.font(withFamily: family, traits: [], weight: 5, size: size) { return f }

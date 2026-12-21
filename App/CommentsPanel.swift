@@ -3,6 +3,7 @@ import SwiftUI
 
 struct CommentsPanel: View {
     let model: ReviewModel
+    @AppStorage(Prefs.fontSize) private var fontSize = Prefs.defaultFontSize
 
     private var grouped: [(path: String, items: [Annotation])] {
         Dictionary(grouping: model.annotations, by: \.path)
@@ -19,16 +20,16 @@ struct CommentsPanel: View {
         if model.annotations.isEmpty {
             VStack(spacing: 10) {
                 Image(systemName: "text.bubble").font(.system(size: 28)).foregroundStyle(.tertiary)
-                Text("No comments yet").font(.headline)
+                Text("No comments yet").font(.system(size: fontSize, weight: .semibold))
                 Text("Click + next to a line number, or drag over several line numbers to comment on a range.")
-                    .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    .font(.system(size: Prefs.panelHeaderSize(fontSize))).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
             .padding(20)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             List {
                 ForEach(grouped, id: \.path) { group in
-                    Section((group.path as NSString).lastPathComponent) {
+                    Section {
                         ForEach(group.items) { a in
                             Button {
                                 model.selectedPath = a.path
@@ -36,10 +37,10 @@ struct CommentsPanel: View {
                             } label: {
                                 VStack(alignment: .leading, spacing: 2) {
                                     HStack {
-                                        Text(targetLabel(a.target)).font(.caption).foregroundStyle(.secondary)
-                                        if a.stale { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.caption) }
+                                        Text(targetLabel(a.target)).font(.system(size: Prefs.panelHeaderSize(fontSize))).foregroundStyle(.secondary)
+                                        if a.stale { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.system(size: Prefs.panelHeaderSize(fontSize))) }
                                     }
-                                    Text(a.text).lineLimit(2).font(.callout)
+                                    Text(a.text).lineLimit(3).font(.system(size: fontSize))
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .contentShape(Rectangle())
@@ -50,6 +51,9 @@ struct CommentsPanel: View {
                                 Button("Delete", role: .destructive) { model.remove(id: a.id) }
                             }
                         }
+                    } header: {
+                        Text((group.path as NSString).lastPathComponent)
+                            .font(.system(size: Prefs.panelHeaderSize(fontSize), weight: .semibold))
                     }
                 }
             }
