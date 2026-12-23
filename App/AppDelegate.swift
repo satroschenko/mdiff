@@ -19,7 +19,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         Prefs.applyAppearance(UserDefaults.standard.string(forKey: Prefs.appearance) ?? "system")
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+    /// The CLI launches the app again when it needs it. `windows` also covers reviews that are minimized.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { windows.isEmpty }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let withComments = models.values.filter { !$0.annotations.isEmpty || $0.hasUnsavedDraft }
@@ -81,10 +82,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func close(_ id: String) {
         if ActiveReview.shared.model === models[id] { ActiveReview.shared.model = nil }
-        windows[id]?.delegate = nil
-        windows[id]?.close()
-        windows[id] = nil
+        // forget the review first: closing the last window quits the app
+        let window = windows.removeValue(forKey: id)
         models[id] = nil
+        window?.delegate = nil
+        window?.close()
     }
 
     func windowDidBecomeKey(_ notification: Notification) {

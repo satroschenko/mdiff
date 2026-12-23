@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.2
+
+- Long lines scroll sideways in side-by-side view too, both sides together
+- Line numbers, comments and the file header stay in place while the code scrolls sideways
+- Search scrolls sideways to a match that is off screen
+- mDiff quits when the last review window is closed
+
 ## 0.3.1
 
 - Comments stand out more: amber labels and markers, amber count badges in the file list

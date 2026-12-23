@@ -34,7 +34,7 @@ struct DiffTableView: NSViewRepresentable {
         table.dataSource = context.coordinator
         table.delegate = context.coordinator
 
-        let scroll = NSScrollView()
+        let scroll = DiffScrollView()
         scroll.documentView = table
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
@@ -45,6 +45,9 @@ struct DiffTableView: NSViewRepresentable {
         scroll.contentView.postsFrameChangedNotifications = true
         NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.clipResized),
                                                name: NSView.frameDidChangeNotification, object: scroll.contentView)
+        scroll.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.clipScrolled),
+                                               name: NSView.boundsDidChangeNotification, object: scroll.contentView)
         return scroll
     }
 
@@ -140,7 +143,7 @@ struct DiffTableView: NSViewRepresentable {
                 let maxNum = diff.lines.map { max($0.oldNumber ?? 0, $0.newNumber ?? 0) }.max() ?? 0
                 style = DiffStyle(font: font, maxLineNumber: maxNum, theme: HighlightrHighlighter.shared.theme(named: theme))
                 applyBackground()
-                let longest = displayText.map { $0.utf16.count }.max() ?? 0
+                let longest = displayText.map(HorizontalLayout.cells).max() ?? 0
                 maxTextWidth = CGFloat(longest) * style.charWidth + 24
                 heightCache = [:]
                 highlighted = [:]
@@ -176,7 +179,7 @@ struct DiffTableView: NSViewRepresentable {
             }
             if searchChanged, let m = currentMatch {
                 if let row = rowIndex(forLine: m.line) {
-                    table?.scrollRowToVisible(row)
+                    reveal(m, row: row)
                 } else if let lb = RowBuilder.collapsedRun(hiding: m.line, rows: rows, lines: diff.lines, mode: mode) {
                     // the match is inside a folded block: unfold it, then scroll on the next update
                     let path = diff.change.path
@@ -184,7 +187,7 @@ struct DiffTableView: NSViewRepresentable {
                         guard let self else { return }
                         self.model.expand(lb, in: path)
                         DispatchQueue.main.async {
-                            if let m = self.currentMatch, let row = self.rowIndex(forLine: m.line) { self.table?.scrollRowToVisible(row) }
+                            if let m = self.currentMatch, let row = self.rowIndex(forLine: m.line) { self.reveal(m, row: row) }
                         }
                     }
                 }
@@ -299,21 +302,41 @@ struct DiffTableView: NSViewRepresentable {
 
         // MARK: geometry
 
-        var contentWidth: CGFloat {
-            switch mode {
-            case .unified: return style.gutterWidth * 2 + style.signWidth + maxTextWidth
-            // side by side fits the window (long lines are clipped; unified view scrolls) unless a half
-            // would show fewer than 40 characters
-            case .split: return 2 * (style.gutterWidth + style.signWidth + min(maxTextWidth, style.charWidth * 40))
-            }
+        private var layout: HorizontalLayout {
+            HorizontalLayout(visibleWidth: visibleWidth, columns: mode == .split ? 2 : 1, leading: cardLeading, maxTextWidth: maxTextWidth)
         }
 
         var visibleWidth: CGFloat { scroll?.contentView.bounds.width ?? 800 }
 
+        /// How far the code text is scrolled to the left. Everything else is pinned to the visible area.
+        var scrollX: CGFloat { max(0, scroll?.contentView.bounds.minX ?? 0) }
+        private var lastScrollX: CGFloat = 0
+
         func resizeColumn() {
             guard let table, let col = table.tableColumns.first else { return }
-            let w = max(contentWidth, visibleWidth)
+            let w = layout.documentWidth
             if abs(col.width - w) > 0.5 { col.width = w }
+        }
+
+        @objc func clipScrolled() {
+            guard abs(lastScrollX - scrollX) > 0.01 else { return }
+            lastScrollX = scrollX
+            table?.enumerateAvailableRowViews { rowView, _ in
+                (rowView.view(atColumn: 0) as? PinnedCellView)?.pin()
+            }
+        }
+
+        /// Scrolls to a search match, sideways too when it is past the edge.
+        private func reveal(_ m: (line: Int, range: NSRange), row: Int) {
+            guard let table, let clip = scroll?.contentView else { return }
+            table.scrollRowToVisible(row)
+            let text = displayText[m.line] as NSString
+            let start = CGFloat(HorizontalLayout.cells(text.substring(to: m.range.location))) * style.charWidth
+            let end = start + CGFloat(HorizontalLayout.cells(text.substring(with: m.range))) * style.charWidth
+            let x = layout.offset(revealing: start, end, current: scrollX, margin: style.charWidth * 8)
+            guard x != scrollX else { return }
+            clip.scroll(to: NSPoint(x: x, y: clip.bounds.minY))
+            scroll?.reflectScrolledClipView(clip)
         }
 
         private var lastVisibleWidth: CGFloat = 0
@@ -328,7 +351,7 @@ struct DiffTableView: NSViewRepresentable {
         }
 
         /// width of each half in split mode
-        var halfWidth: CGFloat { max(contentWidth, visibleWidth) / 2 }
+        var halfWidth: CGFloat { visibleWidth / 2 }
 
         func rowIndex(forLine line: Int) -> Int? {
             rows.firstIndex { r in
@@ -361,7 +384,7 @@ struct DiffTableView: NSViewRepresentable {
             table.scrollRowToVisible(row)
         }
 
-        /// Side and line index under a point in a row (nil side in unified mode)
+        /// Side and line index under a point in a row (nil side in unified mode); x is relative to the visible area
         func hit(row: Int, x: CGFloat) -> (side: Side?, line: Int?, inGutter: Bool) {
             guard row >= 0, row < rows.count else { return (nil, nil, false) }
             switch rows[row] {
@@ -449,20 +472,31 @@ struct DiffTableView: NSViewRepresentable {
         func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { false }
 
         func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+            if case .unified = rows[row] { return codeCell(tableView, row: row) }
+            if case .split = rows[row] { return codeCell(tableView, row: row) }
+            return content(row: row).map { PinnedCellView(content: $0, coordinator: self) }
+        }
+
+        private func codeCell(_ tableView: NSTableView, row: Int) -> NSView {
+            let cell = (tableView.makeView(withIdentifier: CodeRowView.id, owner: nil) as? PinnedCellView)
+                ?? PinnedCellView(content: CodeRowView(), coordinator: self)
+            cell.identifier = CodeRowView.id
+            (cell.content as? CodeRowView)?.configure(coordinator: self, row: row)
+            cell.needsLayout = true
+            return cell
+        }
+
+        private func content(row: Int) -> NSView? {
             guard let diff else { return nil }
             switch rows[row] {
             case .unified, .split:
-                let v = (tableView.makeView(withIdentifier: CodeRowView.id, owner: nil) as? CodeRowView) ?? CodeRowView()
-                v.identifier = CodeRowView.id
-                v.configure(coordinator: self, row: row)
-                return v
+                return nil   // see codeCell
             case .collapsed(_, let count):
                 let v = CollapsedRowView()
                 v.count = count
                 v.style = style
                 return v
             case .fileHeader:
-                // pinned to the visible width so "Comment on file" stays on screen when lines are wider
                 return NSHostingView(rootView: FileHeaderView(change: diff.change, isBinary: diff.isBinary, model: model)
                     .frame(width: visibleWidth, alignment: .leading)
                     .frame(maxWidth: .infinity, alignment: .leading))
@@ -539,12 +573,12 @@ final class DiffNSTableView: NSTableView {
 
     private func locate(_ event: NSEvent) -> (row: Int, x: CGFloat) {
         let p = convert(event.locationInWindow, from: nil)
-        return (row(at: p), p.x)
+        return (row(at: p), p.x - (coordinator?.scrollX ?? 0))
     }
 
     private func redraw(_ r: Int?) {
         guard let r, r >= 0, r < numberOfRows else { return }
-        view(atColumn: 0, row: r, makeIfNecessary: false)?.needsDisplay = true
+        (view(atColumn: 0, row: r, makeIfNecessary: false) as? PinnedCellView)?.content.needsDisplay = true
     }
 
     override func mouseMoved(with event: NSEvent) {
@@ -602,7 +636,44 @@ final class DiffNSTableView: NSTableView {
     }
 }
 
+/// Rows are repositioned while scrolling sideways, so they must be drawn in step with the scroll:
+/// responsive scrolling would show pre-rendered rows at the old position for a moment.
+final class DiffScrollView: NSScrollView {
+    override class var isCompatibleWithResponsiveScrolling: Bool { false }
+}
+
 // MARK: - Row views
+
+/// Table cell that keeps its content over the visible part of the table while the table scrolls sideways.
+final class PinnedCellView: NSView {
+    let content: NSView
+    private weak var coordinator: DiffTableView.Coordinator?
+
+    init(content: NSView, coordinator: DiffTableView.Coordinator) {
+        self.content = content
+        self.coordinator = coordinator
+        super.init(frame: .zero)
+        content.translatesAutoresizingMaskIntoConstraints = true
+        content.autoresizingMask = []
+        addSubview(content)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override var isFlipped: Bool { true }
+
+    override func layout() {
+        super.layout()
+        pin()
+    }
+
+    func pin() {
+        guard let c = coordinator, content.superview === self else { return }
+        let f = NSRect(x: c.scrollX, y: 0, width: c.visibleWidth, height: bounds.height)
+        if content.frame != f { content.frame = f }
+        if content is CodeRowView { content.needsDisplay = true }   // its text moves the other way
+    }
+}
 
 final class CodeRowView: NSView {
     static let id = NSUserInterfaceItemIdentifier("code")
@@ -701,7 +772,7 @@ final class CodeRowView: NSView {
         let textX = x + gutterTotal + st.signWidth
         NSGraphicsContext.saveGraphicsState()
         NSRect(x: textX, y: 0, width: max(0, width - gutterTotal - st.signWidth), height: h).clip()
-        c.attributed(line: i).draw(at: NSPoint(x: textX, y: textY))
+        c.attributed(line: i).draw(at: NSPoint(x: textX - c.scrollX, y: textY))
         NSGraphicsContext.restoreGraphicsState()
     }
 }

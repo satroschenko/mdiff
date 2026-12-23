@@ -19,7 +19,7 @@ targets:
       properties:
         CFBundleName: mDiff
         CFBundleDisplayName: mDiff
-        CFBundleShortVersionString: "0.3.1"
+        CFBundleShortVersionString: "0.3.2"
         CFBundleVersion: "1"
         LSMinimumSystemVersion: "14.0"
         LSApplicationCategoryType: public.app-category.developer-tools

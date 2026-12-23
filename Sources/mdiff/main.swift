@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 import MDiffCore
 
-let version = "mdiff 0.3.1"
+let version = "mdiff 0.3.2"
 let bundleID = "com.mdiff.app"
 
 func eprint(_ s: String) { FileHandle.standardError.write(Data((s + "\n").utf8)) }
@@ -37,7 +37,16 @@ func openWindow(_ id: String) async -> Bool {
     guard let url = URL(string: "mdiff://open?session=\(id)" + (background ? "&background=1" : "")) else { return false }
     let config = NSWorkspace.OpenConfiguration()
     config.activates = !background
-    do { _ = try await NSWorkspace.shared.open(url, configuration: config); return true } catch { return false }
+    // the app quits after its last review: a request that hits it on the way out fails or gets lost, so ask again
+    for attempt in 0..<5 {
+        if attempt > 0 { try? await Task.sleep(for: .milliseconds(300)) }
+        let wasRunning = appAlive()
+        guard let app = try? await NSWorkspace.shared.open(url, configuration: config) else { continue }
+        if !wasRunning { return true }
+        try? await Task.sleep(for: .milliseconds(300))
+        if kill(app.processIdentifier, 0) == 0 { return true }
+    }
+    return false
 }
 
 func run() async -> Int32 {
